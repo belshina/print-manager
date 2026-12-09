@@ -16,8 +16,18 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
   G-Code und binärem G-Code (`.bgcode`) werden direkt genutzt.
 - **Druckinfos** aus G-Code: Slicer, Druckzeit, Filamentmenge, Material, Schichthöhe, Temperaturen …
 - **Bewertung** (1–5 Sterne), **Notizen**, **Tags** und **„schon gedruckt“** pro Datei.
-- **Suchen & Filtern** nach Name, Ordner, Notiztext, Tags, Typ, Bewertung, Druckstatus;
-  Sortierung nach Name, Datum, Größe oder Bewertung.
+- **Index**: Beim Einlesen wird jede Datei einmal ausgewertet – Maße, Volumen, Oberfläche,
+  Dreiecks- und Objektzahl, SHA-1 sowie Titel/Designer/Beschreibung aus 3MF. Danach werden nur
+  neue oder geänderte Dateien (Größe oder Änderungszeit) neu berechnet. Fortschritt wird angezeigt;
+  defekte Dateien werden mit „⚠ defekt“ und Grund markiert, ohne den Lauf abzubrechen.
+- **Suchen & Filtern** nach Name, Ordner, Notiztext, Tags sowie 3MF-Titel, -Designer und
+  -Beschreibung, nach Typ, Bewertung und Druckstatus; Sortierung nach Name, Datum, Größe oder Bewertung.
+- **Maßfilter „Passt in L × B × H“**: zeigt nur Modelle, die in den angegebenen Raum passen.
+  Die Ausrichtung ist egal (Drehungen um 90° werden berücksichtigt, schräges Hineinlegen nicht).
+  „Drucker“ trägt den Bauraum des eigenen Druckers ein.
+- **„Zu groß für P1S“**: Modelle, die in keiner Ausrichtung in den Bauraum passen, werden markiert
+  und lassen sich filtern. Druckername und Bauraum sind unter ⚙ einstellbar
+  (Standard: Bambu Lab P1S, 256 × 256 × 256 mm).
 - **Helles und dunkles Design**: Knopf oben rechts wechselt zwischen Hell, Dunkel und Automatisch (folgt der Systemeinstellung).
 - Dateien mit dem Standardprogramm (z. B. Slicer) öffnen oder im Dateimanager anzeigen.
 - STEP, SCAD, FreeCAD, Blender, Resin-Dateien usw. werden mit aufgelistet (ohne 3D-Vorschau),
@@ -85,6 +95,7 @@ print-manager [ORDNER] [--port 8765] [--no-browser] [--app] [--host 127.0.0.1]
 | Notizen, Bewertungen, Tags | im Speicherort selbst: `<Ordner>/.print-manager/library.json` |
 | Einstellungen | `~/.config/print-manager/config.json` |
 | Vorschaubilder (Cache) | `~/.cache/print-manager/thumbs/` |
+| Index (Maße, Volumen, Hash …) | `~/.cache/print-manager/index/<kennung>.sqlite` |
 
 Da die Notizen im Speicherort liegen, wandern sie mit, wenn der Ordner z. B. auf einem NAS,
 in Nextcloud/Syncthing oder auf einem USB-Stick liegt und von mehreren Rechnern genutzt wird.
@@ -92,14 +103,43 @@ Werden Dateien verschoben oder umbenannt, ordnet der Print Manager die Notizen a
 Dateiinhalts automatisch wieder zu. Ist der Ordner schreibgeschützt, landen die Notizen unter
 `~/.local/share/print-manager/libraries/`.
 
+Der Index liegt bewusst **nicht** im Speicherort: SQLite auf NAS- oder Sync-Ordnern ist
+fehleranfällig, und der Index lässt sich jederzeit neu erzeugen. Wird die Datei gelöscht, baut
+der Print Manager sie beim nächsten Start neu auf. Die Originaldateien werden nie verändert –
+sie werden nur gelesen.
+
+### Wie die Maße berechnet werden
+
+- Maße sind der achsenparallele Begrenzungsrahmen in Millimetern, in Druckerkoordinaten
+  (X × Y × Z, Z = Höhe). STL und 3MF sind Z-oben; OBJ wird wie im Viewer als Y-oben gelesen.
+- Bei 3MF werden Transformationen, verschachtelte Komponenten, Einheiten (µm, mm, cm, m, Zoll, Fuß)
+  und Objekte in Unterdateien (Bambu Studio/OrcaSlicer) berücksichtigt. Mehrere Objekte auf
+  der Platte ergeben einen gemeinsamen Rahmen; Dreiecke und Volumen zählen je Platzierung.
+- Das Volumen stimmt nur für geschlossene Netze.
+- Für PLY, AMF, G-Code und CAD-Formate werden Hash und Infos gespeichert, aber keine Maße.
+- 3MF-Dateien werden mit Größengrenzen entpackt (Schutz vor manipulierten Dateien).
+
 ## Entwicklung
 
 ```sh
 python3 -m unittest discover -s tests
 ```
 
-Aufbau: `print_manager/` enthält einen kleinen HTTP-Server (nur Standardbibliothek), die
-Bibliotheks-/Metadatenverwaltung und das Auslesen eingebetteter Vorschaubilder.
+Die Tests laufen ab Python 3.8. Sie decken unter anderem STL binär/ASCII, 3MF mit mehreren
+Objekten und Transformationen, defekte Dateien, den unveränderten zweiten Scan und den
+Maßfilter mit gedrehter Ausrichtung ab.
+
+Abgleich der Server-Maße mit dem Viewer (benötigt Node.js und Playwright mit Chromium):
+
+```sh
+python3 tools/compare_viewer_dims.py            # erzeugte Testbibliothek
+python3 tools/compare_viewer_dims.py ~/3D-Druck  # eigene Sammlung
+```
+
+Aufbau: `print_manager/` enthält einen kleinen HTTP-Server (`server.py`, nur Standardbibliothek),
+die Bibliotheks-/Metadatenverwaltung (`library.py`), den SQLite-Index (`index.py`), die
+Geometrie-Auswertung in reinem Python (`geometry.py`), Suche und Maßfilter (`finder.py`) und das
+Auslesen eingebetteter Vorschaubilder (`extract.py`).
 Die Oberfläche liegt in `print_manager/static/` und nutzt das mitgelieferte
 [three.js](https://threejs.org) (MIT-Lizenz, `static/vendor/three/`) – es wird also keine
 Internetverbindung benötigt.

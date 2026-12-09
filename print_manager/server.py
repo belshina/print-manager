@@ -16,6 +16,7 @@ from pathlib import Path
 from . import APP_NAME, __version__
 from .config import Config, cache_dir
 from .extract import embedded_thumbnail, file_details, image_mime
+from .finder import filter_files
 from .library import FILE_TYPES, Library
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -51,7 +52,10 @@ class AppState:
     def open_library(self, path: str, save: bool = True) -> Library:
         lib = Library(path)
         with self.lock:
-            self.library = lib
+            old, self.library = self.library, lib
+        if old is not None and old is not lib:
+            old.close()
+        with self.lock:
             self.error = None
         if save:
             self.config.set_library(str(lib.root))
@@ -250,6 +254,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/pick-folder": self.api_pick_folder,
                 "/api/open": self.api_open,
                 "/api/shutdown": self.api_shutdown,
+                "/api/settings": self.api_settings,
             }.get(route)
             try:
                 if handler:
@@ -286,13 +291,21 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "local": self._client_is_local(),
                 "auto_thumbnail_max_mb": state.config.data.get("auto_thumbnail_max_mb", 80),
                 "home": str(Path.home()),
+                "progress": lib.progress() if lib else None,
+                "last_index": lib.index.last_run if lib else None,
+                "index_file": str(lib.index.db_path) if lib else None,
+                "printer": state.config.printer,
             })
 
         def api_files(self):
             lib = self._library()
             if lib is None:
                 return
-            self._json({"files": lib.files(), "tags": lib.all_tags(), "scanning": lib.scanning})
+            files = lib.files()
+            q, fit = self._param("q"), self._param("fit")
+            if q or fit:
+                files = filter_files(files, q, fit)
+            self._json({"files": files, "tags": lib.all_tags(), "scanning": lib.scanning})
 
         def api_file(self):
             lib = self._library()
@@ -370,6 +383,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "mtime": int(st.st_mtime),
                 "info": state.details(full, full.suffix),
                 "meta": lib.get_meta(rel),
+                "index": lib.index_info(rel),
             })
 
         def api_meta(self):
@@ -465,6 +479,16 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             if err:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, err)
             self._json({"ok": True})
+
+        def api_settings(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            data = self._read_json()
+            if not isinstance(data, dict):
+                raise ValueError("JSON-Objekt erwartet")
+            if "printer" in data:
+                state.config.set_printer(data["printer"])
+            self._json({"printer": state.config.printer})
 
         def api_shutdown(self):
             if not self._client_is_local():
