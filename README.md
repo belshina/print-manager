@@ -18,6 +18,7 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
 - **Bewertung** (1–5 Sterne), **Notizen**, **Tags** und **„schon gedruckt“** pro Datei.
 - **Suchen & Filtern** nach Name, Ordner, Notiztext, Tags, Typ, Bewertung, Druckstatus;
   Sortierung nach Name, Datum, Größe oder Bewertung.
+- **Helles und dunkles Design**: Knopf oben rechts wechselt zwischen Hell, Dunkel und Automatisch (folgt der Systemeinstellung).
 - Dateien mit dem Standardprogramm (z. B. Slicer) öffnen oder im Dateimanager anzeigen.
 - STEP, SCAD, FreeCAD, Blender, Resin-Dateien usw. werden mit aufgelistet (ohne 3D-Vorschau),
   damit auch dazu Notizen möglich sind.

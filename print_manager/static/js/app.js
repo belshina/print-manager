@@ -12,7 +12,7 @@ const state = {
   current: -1,
   thumbVersion: new Map(),
   prefs: Object.assign(
-    { kind: '', folder: '', rating: '0', printed: '', tag: '', sort: 'name', tile: 210 },
+    { kind: '', folder: '', rating: '0', printed: '', tag: '', sort: 'name', tile: 210, theme: 'auto' },
     JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'),
   ),
 };
@@ -73,6 +73,24 @@ function starsEl(rating) {
   const r = el('span', { class: 'rating', title: rating ? rating + ' von 5 Sternen' : 'Unbewertet' });
   for (let i = 1; i <= 5; i++) r.append(el('span', { class: i <= rating ? 'on' : '' }, '★'));
   return r;
+}
+
+// ------------------------------------------------------------------ Design (Hell / Dunkel / Automatisch)
+const THEMES = {
+  auto: { next: 'light', label: 'Automatisch (wie System)',
+    icon: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/>' },
+  light: { next: 'dark', label: 'Hell',
+    icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>' },
+  dark: { next: 'auto', label: 'Dunkel',
+    icon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>' },
+};
+
+function applyTheme() {
+  const t = THEMES[state.prefs.theme] ? state.prefs.theme : 'auto';
+  if (t === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  $('#themeIco').innerHTML = THEMES[t].icon;
+  $('#themeBtn').title = `Design: ${THEMES[t].label} – klicken für ${THEMES[THEMES[t].next].label}`;
 }
 
 // ------------------------------------------------------------------ Laden
@@ -556,6 +574,15 @@ function bind() {
       setTimeout(loadFiles, 300);
       toast('Ordner wird neu eingelesen …');
     } catch (err) { toast(err.message, true); }
+  };
+
+  applyTheme();
+  $('#themeBtn').onclick = () => {
+    const t = THEMES[state.prefs.theme] ? state.prefs.theme : 'auto';
+    state.prefs.theme = THEMES[t].next;
+    savePrefs();
+    applyTheme();
+    toast('Design: ' + THEMES[state.prefs.theme].label);
   };
 
   $('#quitBtn').onclick = async () => {
