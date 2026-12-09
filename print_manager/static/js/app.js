@@ -1,0 +1,677 @@
+// Print Manager – Oberfläche
+import { fetchModel, ThumbnailRenderer, Viewer, disposeObject } from './models.js';
+
+const $ = (sel) => document.querySelector(sel);
+const PREFS_KEY = 'print-manager.prefs';
+
+const state = {
+  info: null,
+  files: [],
+  view: [],
+  tags: [],
+  current: -1,
+  thumbVersion: new Map(),
+  prefs: Object.assign(
+    { kind: '', folder: '', rating: '0', printed: '', tag: '', sort: 'name', tile: 210 },
+    JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'),
+  ),
+};
+
+// ------------------------------------------------------------------ Hilfen
+async function api(path, opts = {}) {
+  const init = { ...opts, headers: { ...(opts.headers || {}) } };
+  if (init.method && init.method !== 'GET') init.headers['X-Print-Manager'] = '1';
+  if (opts.json !== undefined) {
+    init.body = JSON.stringify(opts.json);
+    init.headers['Content-Type'] = 'application/json';
+    delete init.json;
+  }
+  const res = await fetch(path, init);
+  const ct = res.headers.get('Content-Type') || '';
+  const data = ct.includes('json') ? await res.json() : null;
+  if (!res.ok) throw new Error((data && data.error) || res.statusText);
+  return data;
+}
+
+const enc = encodeURIComponent;
+const fileUrl = (f, extra = '') => '/api/file?path=' + enc(f.path) + extra;
+const thumbUrl = (f) => `/api/thumb?path=${enc(f.path)}&v=${f.mtime}-${f.size}-${state.thumbVersion.get(f.path) || 0}`;
+
+function fmtSize(b) {
+  if (b < 1024) return b + ' B';
+  const u = ['KB', 'MB', 'GB'];
+  let i = -1;
+  do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+  return b.toLocaleString('de-DE', { maximumFractionDigits: b < 10 ? 1 : 0 }) + ' ' + u[i];
+}
+const fmtDate = (s) => new Date(s * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+const fmtMM = (v) => v.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) if (c != null) e.append(c);
+  return e;
+}
+
+let toastTimer;
+function toast(msg, error = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast' + (error ? ' error' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), error ? 5000 : 2500);
+}
+
+function savePrefs() { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); }
+
+function starsEl(rating) {
+  const r = el('span', { class: 'rating', title: rating ? rating + ' von 5 Sternen' : 'Unbewertet' });
+  for (let i = 1; i <= 5; i++) r.append(el('span', { class: i <= rating ? 'on' : '' }, '★'));
+  return r;
+}
+
+// ------------------------------------------------------------------ Laden
+async function loadState() {
+  state.info = await api('/api/state');
+  const lib = state.info.library;
+  let shown = lib || 'Kein Speicherort gewählt';
+  if (lib && state.info.home && (lib === state.info.home || lib.startsWith(state.info.home + '/'))) {
+    shown = '~' + lib.slice(state.info.home.length);
+  }
+  if (shown.length > 48) shown = '…' + shown.slice(-47);
+  $('#libraryPath').textContent = shown;
+  $('#libraryBtn').title = lib ? lib + '\n(klicken zum Ändern)' : 'Speicherort wählen';
+  $('#libraryBtn').disabled = !state.info.local;
+  $('#quitBtn').classList.toggle('hidden', !state.info.local);
+  const status = $('#status');
+  if (state.info.error) {
+    status.textContent = state.info.error;
+    status.className = 'status error';
+  } else {
+    status.className = 'status hidden';
+  }
+  $('#welcome').classList.toggle('hidden', !!lib);
+  $('#toolbar').classList.toggle('hidden', !lib);
+  return state.info;
+}
+
+let pollTimer;
+async function loadFiles() {
+  if (!state.info?.library) { state.files = []; render(); return; }
+  const data = await api('/api/files');
+  state.files = data.files;
+  state.tags = data.tags;
+  state.scanning = data.scanning;
+  fillFilters();
+  render();
+  const status = $('#status');
+  clearTimeout(pollTimer);
+  if (data.scanning) {
+    status.textContent = 'Ordner wird eingelesen …';
+    status.className = 'status';
+    pollTimer = setTimeout(loadFiles, 1000);
+  } else if (!state.info.error) {
+    status.className = 'status hidden';
+  }
+}
+
+function fillFilters() {
+  const folders = [...new Set(state.files.map((f) => f.dir.split('/')[0]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
+  const fSel = $('#folderFilter');
+  fSel.replaceChildren(el('option', { value: '' }, 'Alle Ordner'),
+    ...folders.map((d) => el('option', { value: d }, d)));
+  fSel.value = folders.includes(state.prefs.folder) ? state.prefs.folder : '';
+  const tSel = $('#tagFilter');
+  tSel.replaceChildren(el('option', { value: '' }, 'Alle Tags'),
+    ...state.tags.map((t) => el('option', { value: t }, '# ' + t)));
+  tSel.value = state.tags.includes(state.prefs.tag) ? state.prefs.tag : '';
+  $('#tagList').replaceChildren(...state.tags.map((t) => el('option', { value: t })));
+}
+
+// ------------------------------------------------------------------ Filtern & Sortieren
+function applyFilters() {
+  const p = state.prefs;
+  const q = $('#search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const minRating = +p.rating;
+  let list = state.files.filter((f) => {
+    const m = f.meta;
+    if (p.kind && f.kind !== p.kind) return false;
+    if (p.folder && f.dir !== p.folder && !f.dir.startsWith(p.folder + '/')) return false;
+    if (minRating === -1 && m.rating) return false;
+    if (minRating > 0 && m.rating < minRating) return false;
+    if (p.printed === 'yes' && !m.printed) return false;
+    if (p.printed === 'no' && m.printed) return false;
+    if (p.printed === 'notes' && !m.notes.trim()) return false;
+    if (p.tag && !m.tags.some((t) => t.toLowerCase() === p.tag.toLowerCase())) return false;
+    if (q.length) {
+      const hay = (f.path + ' ' + m.notes + ' ' + m.tags.join(' ')).toLowerCase();
+      if (!q.every((w) => hay.includes(w))) return false;
+    }
+    return true;
+  });
+  const desc = p.sort.startsWith('-');
+  const key = p.sort.replace('-', '');
+  const coll = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+  list.sort((a, b) => {
+    let r;
+    if (key === 'name') r = coll.compare(a.name, b.name);
+    else if (key === 'path') r = coll.compare(a.path, b.path);
+    else if (key === 'rating') r = a.meta.rating - b.meta.rating;
+    else r = a[key] - b[key];
+    if (desc) r = -r;
+    return r || coll.compare(a.name, b.name);
+  });
+  return list;
+}
+
+// ------------------------------------------------------------------ Kacheln
+const cards = new Map(); // path -> element
+let observer;
+
+function render() {
+  state.view = applyFilters();
+  const grid = $('#grid');
+  observer?.disconnect();
+  thumbQueue.length = 0;
+  observer = new IntersectionObserver(onIntersect, { root: $('#main'), rootMargin: '300px' });
+  const frag = document.createDocumentFragment();
+  const keep = new Map();
+  state.view.forEach((f, i) => {
+    let card = cards.get(f.path);
+    if (!card || card.dataset.sig !== sig(f)) card = makeCard(f);
+    card.dataset.index = i;
+    keep.set(f.path, card);
+    frag.append(card);
+    observer.observe(card);
+  });
+  cards.clear();
+  keep.forEach((v, k) => cards.set(k, v));
+  grid.replaceChildren(frag);
+  const total = state.files.length;
+  $('#count').textContent = state.view.length === total
+    ? `${total} Dateien`
+    : `${state.view.length} von ${total} Dateien`;
+  if (state.info?.library && !total && !state.scanning) {
+    grid.replaceChildren(el('div', { class: 'welcome' },
+      el('h1', {}, 'Keine 3D-Druckdateien gefunden'),
+      el('p', {}, 'Im gewählten Ordner liegen keine STL-, 3MF-, OBJ-, G-Code- oder CAD-Dateien.')));
+  }
+}
+
+const sig = (f) => [f.mtime, f.size, f.meta.rating, f.meta.printed, f.meta.notes.length, f.meta.tags.join(','), state.thumbVersion.get(f.path) || 0].join('|');
+
+function placeholder(f, text) {
+  return el('div', { class: 'ph' }, el('b', {}, f.ext.toUpperCase()), text || '');
+}
+
+function makeCard(f) {
+  const m = f.meta;
+  const thumb = el('div', { class: 'thumb' }, el('div', { class: 'spinner' }),
+    el('span', { class: 'badge' }, f.ext),
+    m.printed ? el('span', { class: 'badge printed', title: 'Schon gedruckt' }, '✓ gedruckt') : null);
+  const card = el('div', { class: 'card', tabindex: '0', title: f.path },
+    thumb,
+    el('div', { class: 'body' },
+      el('div', { class: 'name' }, f.name),
+      el('div', { class: 'dir' }, f.dir || 'Hauptordner'),
+      el('div', { class: 'row' }, starsEl(m.rating),
+        el('span', { class: 'note-ico' }, (m.notes.trim() ? '📝 ' : '') + fmtSize(f.size))),
+      m.tags.length ? el('div', { class: 'tags' }, m.tags.slice(0, 4).map((t) => el('span', { class: 'tag' }, t))) : null,
+    ));
+  card.dataset.sig = sig(f);
+  card._file = f;
+  card.addEventListener('click', () => openDetail(+card.dataset.index));
+  card.addEventListener('keydown', (e) => { if (e.key === 'Enter') openDetail(+card.dataset.index); });
+  return card;
+}
+
+function onIntersect(entries) {
+  for (const entry of entries) {
+    const card = entry.target;
+    if (!entry.isIntersecting) {
+      const i = thumbQueue.indexOf(card);
+      if (i >= 0) thumbQueue.splice(i, 1);
+      continue;
+    }
+    observer.unobserve(card);
+    loadThumb(card);
+  }
+}
+
+function setThumbImage(card, src) {
+  const box = card.querySelector('.thumb');
+  const img = el('img', { alt: '', draggable: 'false' });
+  img.src = src;
+  box.querySelector('.spinner, .ph, img')?.replaceWith(img);
+}
+
+function setThumbPlaceholder(card, text) {
+  const box = card.querySelector('.thumb');
+  box.querySelector('.spinner, .ph, img')?.replaceWith(placeholder(card._file, text));
+}
+
+function loadThumb(card) {
+  const f = card._file;
+  const img = new Image();
+  img.onload = () => setThumbImage(card, img.src);
+  img.onerror = () => {
+    const limit = (state.info?.auto_thumbnail_max_mb || 80) * 1024 * 1024;
+    if (f.previewable && f.size <= limit) {
+      thumbQueue.push(card);
+      pumpThumbs();
+    } else if (f.previewable) {
+      setThumbPlaceholder(card, 'groß – Vorschau in Detailansicht');
+    } else {
+      setThumbPlaceholder(card, 'keine Vorschau');
+    }
+  };
+  img.src = thumbUrl(f);
+}
+
+// Vorschaubilder im Browser rendern und auf dem Server zwischenspeichern
+const thumbQueue = [];
+let thumbBusy = false;
+let thumbRenderer = null;
+
+async function pumpThumbs() {
+  if (thumbBusy) return;
+  thumbBusy = true;
+  try {
+    while (thumbQueue.length) {
+      const card = thumbQueue.shift();
+      if (!card.isConnected) continue;
+      const f = card._file;
+      try {
+        thumbRenderer ||= new ThumbnailRenderer(360);
+        const { object } = await fetchModel(f.path, f.ext);
+        const blob = await thumbRenderer.render(object);
+        disposeObject(object);
+        await fetch('/api/thumb?path=' + enc(f.path), {
+          method: 'POST', body: blob, headers: { 'Content-Type': 'image/png', 'X-Print-Manager': '1' },
+        });
+        setThumbImage(card, URL.createObjectURL(blob));
+      } catch (err) {
+        console.warn('Vorschau fehlgeschlagen:', f.path, err);
+        setThumbPlaceholder(card, 'Vorschau nicht möglich');
+      }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  } finally {
+    thumbBusy = false;
+  }
+}
+
+// ------------------------------------------------------------------ Detailansicht
+let viewer = null;
+let loadToken = 0;
+let loadAbort = null;
+let notesTimer = null;
+let pendingNotes = null;
+
+function currentFile() { return state.view[state.current]; }
+
+async function openDetail(index) {
+  if (index < 0 || index >= state.view.length) return;
+  await flushNotes();
+  state.current = index;
+  const f = currentFile();
+  $('#detail').classList.remove('hidden');
+  $('#dName').textContent = f.name;
+  $('#dDir').textContent = f.dir ? f.dir + '/' : '(Hauptordner)';
+  $('#prevBtn').disabled = index === 0;
+  $('#nextBtn').disabled = index === state.view.length - 1;
+  $('#downloadBtn').href = fileUrl(f, '&download=1');
+  $('#openBtn').disabled = $('#revealBtn').disabled = !state.info.local;
+  $('#savedHint').textContent = '';
+  renderMeta(f);
+  renderInfo(f, null, {});
+  api('/api/details?path=' + enc(f.path)).then((d) => {
+    if (currentFile() === f) { state.lastDetails = d.info; renderInfo(f, viewerStats, d.info); }
+  }).catch(() => {});
+  loadViewer(f);
+}
+
+function closeDetail() {
+  flushNotes();
+  $('#detail').classList.add('hidden');
+  loadAbort?.abort();
+  viewer?.clear();
+  state.current = -1;
+}
+
+let viewerStats = null;
+
+async function loadViewer(f, force = false) {
+  const token = ++loadToken;
+  loadAbort?.abort();
+  viewerStats = null;
+  const msg = $('#viewerMsg');
+  const img = $('#viewerImg');
+  img.classList.add('hidden');
+  $('#layerBox').classList.add('hidden');
+  $('#vTravel').classList.add('hidden');
+  $('#v3d').classList.add('hidden');
+  viewer ||= new Viewer($('#viewer'));
+  viewer.clear();
+  const showMsg = (text) => { msg.textContent = text; msg.classList.toggle('hidden', !text); };
+
+  const showEmbedded = () => {
+    const probe = new Image();
+    probe.onload = () => { if (token === loadToken) { img.src = probe.src; img.classList.remove('hidden'); showMsg(''); } };
+    probe.src = thumbUrl(f);
+  };
+
+  if (!f.previewable) {
+    showMsg('Für .' + f.ext + '-Dateien gibt es keine 3D-Vorschau.\nÖffne die Datei mit dem passenden Programm.');
+    showEmbedded();
+    return;
+  }
+  const big = f.size > 150 * 1024 * 1024;
+  if (big && !force) {
+    showMsg('Große Datei (' + fmtSize(f.size) + ').');
+    $('#v3d').classList.remove('hidden');
+    showEmbedded();
+    return;
+  }
+  showMsg('3D-Ansicht wird geladen …');
+  loadAbort = new AbortController();
+  try {
+    const { object, stats } = await fetchModel(f.path, f.ext, loadAbort.signal);
+    if (token !== loadToken) { disposeObject(object); return; }
+    viewer.setObject(object);
+    viewer.setWireframe($('#vWire').classList.contains('on'));
+    showMsg('');
+    viewerStats = stats;
+    renderInfo(f, stats, state.lastDetails || {});
+    if (object.userData.isGcode) {
+      $('#vTravel').classList.remove('hidden');
+      viewer.setTravel($('#vTravel').classList.contains('on'));
+      if (stats.layers > 1) {
+        const r = $('#layerRange');
+        r.max = stats.layers - 1;
+        r.value = stats.layers - 1;
+        $('#layerVal').textContent = `${stats.layers} / ${stats.layers}`;
+        $('#layerBox').classList.remove('hidden');
+        viewer.setLayer(Infinity);
+      }
+    }
+  } catch (err) {
+    if (err.name === 'AbortError' || token !== loadToken) return;
+    console.error(err);
+    showMsg('3D-Vorschau nicht möglich: ' + err.message);
+    showEmbedded();
+  }
+}
+
+function renderInfo(f, stats, info) {
+  const rows = [
+    ['Format', f.ext.toUpperCase()],
+    ['Größe', fmtSize(f.size)],
+    ['Geändert', fmtDate(f.mtime)],
+  ];
+  if (stats?.size) {
+    const s = stats.size;
+    rows.push(['Abmessungen', `${fmtMM(s.x)} × ${fmtMM(s.y)} × ${fmtMM(s.z)} mm`]);
+  }
+  if (stats?.layers) rows.push(['Schichten', stats.layers.toLocaleString('de-DE')]);
+  else if (stats?.triangles) rows.push(['Dreiecke', stats.triangles.toLocaleString('de-DE')]);
+  for (const [k, v] of Object.entries(info || {})) rows.push([k, v]);
+  if (f.meta.updated) rows.push(['Notiz geändert', new Date(f.meta.updated).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })]);
+  $('#dInfo').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, String(v))]));
+}
+
+function renderMeta(f) {
+  const m = f.meta;
+  const box = $('#dRating');
+  box.replaceChildren(...[1, 2, 3, 4, 5].map((i) => el('button', {
+    class: i <= m.rating ? 'on' : '', title: i + (i === 1 ? ' Stern' : ' Sterne') + (i === m.rating ? ' (nochmal klicken zum Entfernen)' : ''),
+    role: 'radio', 'aria-checked': String(i === m.rating),
+    onclick: () => saveMeta(f, { rating: m.rating === i ? 0 : i }),
+  }, '★')));
+  $('#dPrinted').checked = !!m.printed;
+  if (pendingNotes === null) $('#dNotes').value = m.notes;
+  renderTags(f);
+}
+
+function renderTags(f) {
+  const box = $('#dTagsBox');
+  const input = $('#dTags');
+  box.querySelectorAll('.tag').forEach((t) => t.remove());
+  for (const t of f.meta.tags) {
+    box.insertBefore(el('span', { class: 'tag' }, t,
+      el('button', { title: 'Tag entfernen', onclick: () => saveMeta(f, { tags: f.meta.tags.filter((x) => x !== t) }) }, '×')), input);
+  }
+}
+
+async function saveMeta(f, changes) {
+  try {
+    const res = await api('/api/meta?path=' + enc(f.path), { method: 'POST', json: changes });
+    f.meta = res.meta;
+    state.tags = res.tags;
+    if (currentFile() === f) {
+      renderMeta(f);
+      $('#savedHint').textContent = 'gespeichert ✓';
+    }
+    const card = cards.get(f.path);
+    if (card) {
+      const fresh = makeCard(f);
+      fresh.dataset.index = card.dataset.index;
+      const imgEl = card.querySelector('.thumb img');
+      if (imgEl) setThumbImage(fresh, imgEl.src); else observer.observe(fresh);
+      card.replaceWith(fresh);
+      cards.set(f.path, fresh);
+    }
+    if ('tags' in changes) fillFilters();
+  } catch (err) {
+    toast('Speichern fehlgeschlagen: ' + err.message, true);
+  }
+}
+
+function scheduleNotes() {
+  const f = currentFile();
+  if (!f) return;
+  pendingNotes = { f, value: $('#dNotes').value };
+  $('#savedHint').textContent = '…';
+  clearTimeout(notesTimer);
+  notesTimer = setTimeout(flushNotes, 700);
+}
+
+async function flushNotes() {
+  clearTimeout(notesTimer);
+  if (!pendingNotes) return;
+  const { f, value } = pendingNotes;
+  pendingNotes = null;
+  if (value !== f.meta.notes) await saveMeta(f, { notes: value });
+}
+
+// ------------------------------------------------------------------ Ordnerauswahl
+let pickerCurrent = null;
+
+async function browse(path) {
+  try {
+    const d = await api('/api/browse' + (path ? '?path=' + enc(path) : ''));
+    pickerCurrent = d.path;
+    $('#pickerPath').value = d.path;
+    $('#pickerPlaces').replaceChildren(
+      ...d.places.map((p) => el('li', { title: p.path, onclick: () => browse(p.path) }, p.label)),
+      ...(state.info.recent || []).slice(0, 5).map((p) => el('li', { title: p, onclick: () => browse(p) }, '🕘 ' + p.split('/').pop())),
+    );
+    const items = [];
+    if (d.parent) items.push(el('li', { class: 'up', onclick: () => browse(d.parent) }, '..'));
+    for (const name of d.dirs) {
+      items.push(el('li', { onclick: () => browse(d.path.replace(/\/$/, '') + '/' + name) }, name));
+    }
+    $('#pickerDirs').replaceChildren(...items);
+    $('#pickerInfo').textContent = d.printfiles
+      ? `${d.printfiles} 3D-Druckdatei(en) direkt in diesem Ordner`
+      : `${d.dirs.length} Unterordner`;
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function openPicker() {
+  if (!state.info.local) { toast('Der Speicherort kann nur am Rechner selbst geändert werden.', true); return; }
+  $('#picker').classList.remove('hidden');
+  browse(state.info.library || state.info.home);
+}
+
+async function useLibrary(path) {
+  try {
+    await api('/api/library', { method: 'POST', json: { path } });
+    $('#picker').classList.add('hidden');
+    cards.clear();
+    await loadState();
+    await loadFiles();
+    toast('Speicherort: ' + state.info.library);
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+// ------------------------------------------------------------------ Ereignisse
+function bind() {
+  $('#libraryBtn').onclick = openPicker;
+  $('#welcomePick').onclick = openPicker;
+  $('#pickerClose').onclick = () => $('#picker').classList.add('hidden');
+  $('#pickerGo').onclick = () => browse($('#pickerPath').value);
+  $('#pickerPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') browse(e.target.value); });
+  $('#pickerUse').onclick = () => useLibrary(pickerCurrent);
+  $('#pickerNative').onclick = async () => {
+    try {
+      const res = await api('/api/pick-folder', { method: 'POST' });
+      if (res.error) toast(res.error, true);
+      else if (res.path) useLibrary(res.path);
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $('#rescanBtn').onclick = async () => {
+    try {
+      await api('/api/rescan', { method: 'POST' });
+      setTimeout(loadFiles, 300);
+      toast('Ordner wird neu eingelesen …');
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $('#quitBtn').onclick = async () => {
+    if (!confirm('Print Manager beenden? Die Oberfläche ist danach nicht mehr erreichbar.')) return;
+    await flushNotes();
+    try { await api('/api/shutdown', { method: 'POST' }); } catch (err) { toast(err.message, true); return; }
+    document.body.innerHTML = '<div class="welcome"><h1>Print Manager wurde beendet</h1><p>Du kannst dieses Fenster schließen.</p></div>';
+  };
+
+  let searchTimer;
+  $('#search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); });
+
+  const p = state.prefs;
+  document.querySelectorAll('#kindFilter .chip').forEach((b) => {
+    b.classList.toggle('active', b.dataset.kind === p.kind);
+    b.onclick = () => {
+      p.kind = b.dataset.kind;
+      document.querySelectorAll('#kindFilter .chip').forEach((x) => x.classList.toggle('active', x === b));
+      savePrefs(); render();
+    };
+  });
+  for (const [id, key] of [['#folderFilter', 'folder'], ['#ratingFilter', 'rating'], ['#printedFilter', 'printed'], ['#tagFilter', 'tag'], ['#sortBy', 'sort']]) {
+    const sel = $(id);
+    sel.value = p[key];
+    sel.onchange = () => { p[key] = sel.value; savePrefs(); render(); };
+  }
+  const tile = $('#tileSize');
+  tile.value = p.tile;
+  document.documentElement.style.setProperty('--tile', p.tile + 'px');
+  tile.oninput = () => {
+    p.tile = +tile.value;
+    document.documentElement.style.setProperty('--tile', p.tile + 'px');
+    savePrefs();
+  };
+
+  // Detail
+  $('#closeBtn').onclick = closeDetail;
+  $('#detail').addEventListener('mousedown', (e) => { if (e.target.id === 'detail') closeDetail(); });
+  $('#prevBtn').onclick = () => openDetail(state.current - 1);
+  $('#nextBtn').onclick = () => openDetail(state.current + 1);
+  $('#dPrinted').onchange = (e) => saveMeta(currentFile(), { printed: e.target.checked });
+  $('#dNotes').addEventListener('input', scheduleNotes);
+  $('#dNotes').addEventListener('blur', flushNotes);
+  $('#dTags').addEventListener('keydown', (e) => {
+    const f = currentFile();
+    const v = e.target.value.trim().replace(/,$/, '');
+    if ((e.key === 'Enter' || e.key === ',') && v) {
+      e.preventDefault();
+      e.target.value = '';
+      saveMeta(f, { tags: [...f.meta.tags, v] });
+    } else if (e.key === 'Backspace' && !e.target.value && f.meta.tags.length) {
+      saveMeta(f, { tags: f.meta.tags.slice(0, -1) });
+    }
+  });
+  $('#dTags').addEventListener('change', (e) => {
+    // Auswahl aus der Vorschlagsliste
+    const v = e.target.value.trim();
+    const f = currentFile();
+    if (v && state.tags.includes(v) && !f.meta.tags.includes(v)) { e.target.value = ''; saveMeta(f, { tags: [...f.meta.tags, v] }); }
+  });
+  $('#openBtn').onclick = () => api('/api/open?path=' + enc(currentFile().path), { method: 'POST' }).catch((e) => toast(e.message, true));
+  $('#revealBtn').onclick = () => api('/api/open?reveal=1&path=' + enc(currentFile().path), { method: 'POST' }).catch((e) => toast(e.message, true));
+
+  $('#vReset').onclick = () => viewer?.resetView();
+  $('#vWire').onclick = (e) => { e.currentTarget.classList.toggle('on'); viewer?.setWireframe(e.currentTarget.classList.contains('on')); };
+  $('#vTravel').onclick = (e) => { e.currentTarget.classList.toggle('on'); viewer?.setTravel(e.currentTarget.classList.contains('on')); };
+  $('#v3d').onclick = () => loadViewer(currentFile(), true);
+  $('#layerRange').oninput = (e) => {
+    const v = +e.target.value;
+    $('#layerVal').textContent = `${v + 1} / ${+e.target.max + 1}`;
+    viewer?.setLayer(v);
+  };
+  $('#vThumb').onclick = async () => {
+    const f = currentFile();
+    if (!viewer?.object) { toast('Keine 3D-Ansicht geladen', true); return; }
+    const blob = await (await fetch(viewer.screenshot())).blob();
+    try {
+      await fetch('/api/thumb?path=' + enc(f.path), { method: 'POST', body: blob, headers: { 'Content-Type': 'image/png', 'X-Print-Manager': '1' } });
+      state.thumbVersion.set(f.path, (state.thumbVersion.get(f.path) || 0) + 1);
+      const card = cards.get(f.path);
+      if (card) setThumbImage(card, URL.createObjectURL(blob));
+      toast('Vorschaubild gespeichert');
+    } catch (err) { toast(err.message, true); }
+  };
+
+  document.addEventListener('keydown', (e) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+    if (e.key === 'Escape') {
+      if (!$('#picker').classList.contains('hidden')) $('#picker').classList.add('hidden');
+      else if (!$('#detail').classList.contains('hidden')) closeDetail();
+      return;
+    }
+    if (typing) return;
+    if (!$('#detail').classList.contains('hidden')) {
+      if (e.key === 'ArrowLeft') openDetail(state.current - 1);
+      else if (e.key === 'ArrowRight') openDetail(state.current + 1);
+      else if (/^[0-5]$/.test(e.key)) saveMeta(currentFile(), { rating: +e.key });
+    } else if (e.key === '/') {
+      e.preventDefault();
+      $('#search').focus();
+    }
+  });
+  window.addEventListener('beforeunload', () => { flushNotes(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushNotes(); });
+}
+
+async function init() {
+  bind();
+  try {
+    await loadState();
+    await loadFiles();
+  } catch (err) {
+    const s = $('#status');
+    s.textContent = 'Fehler: ' + err.message;
+    s.className = 'status error';
+  }
+}
+
+init();

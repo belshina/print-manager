@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print Manager</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/static/vendor/three/build/three.module.js",
+        "three/addons/": "/static/vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/static/icon.svg" alt="" width="28" height="28">
+      <span>Print Manager</span>
+    </div>
+    <button id="libraryBtn" class="library-btn" title="Zentralen Speicherort ändern">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      <span id="libraryPath">Kein Speicherort gewählt</span>
+    </button>
+    <div class="search">
+      <svg viewBox="0 0 24 24" class="ico"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="search" type="search" placeholder="Suchen in Namen, Ordnern, Notizen, Tags …  ( / )" autocomplete="off">
+    </div>
+    <button id="rescanBtn" class="icon-btn" title="Ordner neu einlesen">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+    </button>
+    <button id="quitBtn" class="icon-btn" title="Print Manager beenden">
+      <svg viewBox="0 0 24 24" class="ico"><path d="M12 3v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
+    </button>
+  </header>
+
+  <section class="toolbar" id="toolbar">
+    <div class="chips" id="kindFilter">
+      <button data-kind="" class="chip active">Alle</button>
+      <button data-kind="mesh" class="chip">Modelle</button>
+      <button data-kind="gcode" class="chip">G-Code</button>
+      <button data-kind="cad" class="chip">CAD</button>
+      <button data-kind="resin" class="chip">Resin</button>
+    </div>
+    <select id="folderFilter" title="Ordner"><option value="">Alle Ordner</option></select>
+    <select id="ratingFilter" title="Bewertung">
+      <option value="0">Jede Bewertung</option>
+      <option value="-1">Unbewertet</option>
+      <option value="1">ab ★</option>
+      <option value="2">ab ★★</option>
+      <option value="3">ab ★★★</option>
+      <option value="4">ab ★★★★</option>
+      <option value="5">★★★★★</option>
+    </select>
+    <select id="printedFilter" title="Druckstatus">
+      <option value="">Gedruckt &amp; offen</option>
+      <option value="yes">Schon gedruckt</option>
+      <option value="no">Noch nicht gedruckt</option>
+      <option value="notes">Mit Notizen</option>
+    </select>
+    <select id="tagFilter" title="Tag"><option value="">Alle Tags</option></select>
+    <select id="sortBy" title="Sortierung">
+      <option value="name">Name A–Z</option>
+      <option value="-mtime">Neueste zuerst</option>
+      <option value="mtime">Älteste zuerst</option>
+      <option value="-rating">Beste Bewertung</option>
+      <option value="-size">Größte zuerst</option>
+      <option value="path">Ordner</option>
+    </select>
+    <label class="zoom" title="Kachelgröße">
+      <svg viewBox="0 0 24 24" class="ico"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>
+      <input id="tileSize" type="range" min="140" max="360" step="10" value="210">
+    </label>
+    <span class="count" id="count"></span>
+  </section>
+
+  <main id="main">
+    <div id="status" class="status hidden"></div>
+    <div id="welcome" class="welcome hidden">
+      <img src="/static/icon.svg" alt="" width="72" height="72">
+      <h1>Willkommen beim Print Manager</h1>
+      <p>Wähle den zentralen Ordner, in dem deine 3D-Druckdateien liegen (STL, 3MF, OBJ, G-Code …).<br>
+         Unterordner werden automatisch mit eingelesen.</p>
+      <button class="primary" id="welcomePick">Speicherort wählen</button>
+    </div>
+    <div id="grid" class="grid"></div>
+  </main>
+
+  <!-- Detailansicht -->
+  <div id="detail" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dName">
+    <div class="detail">
+      <div class="viewer-wrap">
+        <div id="viewer" class="viewer"></div>
+        <div id="viewerMsg" class="viewer-msg hidden"></div>
+        <img id="viewerImg" class="viewer-img hidden" alt="">
+        <div class="viewer-tools">
+          <button id="vReset" title="Ansicht zurücksetzen">⟲ Ansicht</button>
+          <button id="vWire" title="Drahtgitter umschalten">▦ Gitter</button>
+          <button id="vTravel" class="hidden" title="Leerfahrten anzeigen">↝ Leerfahrten</button>
+          <button id="vThumb" title="Aktuelle Ansicht als Vorschaubild speichern">📷 Als Vorschau</button>
+          <button id="v3d" class="hidden" title="3D-Ansicht laden">3D laden</button>
+        </div>
+        <div id="layerBox" class="layer-box hidden">
+          <label>Schicht <span id="layerVal"></span></label>
+          <input id="layerRange" type="range" min="0" value="0">
+        </div>
+        <button class="nav prev" id="prevBtn" title="Vorherige Datei (←)">‹</button>
+        <button class="nav next" id="nextBtn" title="Nächste Datei (→)">›</button>
+      </div>
+      <aside class="side">
+        <div class="side-head">
+          <div>
+            <h2 id="dName"></h2>
+            <div class="sub" id="dDir"></div>
+          </div>
+          <button class="icon-btn" id="closeBtn" title="Schließen (Esc)">✕</button>
+        </div>
+
+        <div class="rating big" id="dRating" role="radiogroup" aria-label="Bewertung"></div>
+
+        <label class="check"><input type="checkbox" id="dPrinted"> Schon gedruckt</label>
+
+        <div class="field">
+          <label for="dTags">Tags</label>
+          <div class="tags-edit" id="dTagsBox">
+            <input id="dTags" list="tagList" placeholder="Tag hinzufügen + Enter">
+          </div>
+          <datalist id="tagList"></datalist>
+        </div>
+
+        <div class="field grow">
+          <label for="dNotes">Notizen <span class="saved" id="savedHint"></span></label>
+          <textarea id="dNotes" placeholder="z. B. Druckeinstellungen, Filament, Probleme, Ideen …"></textarea>
+        </div>
+
+        <dl class="info" id="dInfo"></dl>
+
+        <div class="actions">
+          <button id="openBtn" title="Mit Standardprogramm (z. B. Slicer) öffnen">Öffnen</button>
+          <button id="revealBtn" title="Im Dateimanager anzeigen">Im Ordner zeigen</button>
+          <a id="downloadBtn" class="button" href="#">Herunterladen</a>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Ordnerauswahl -->
+  <div id="picker" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+    <div class="picker">
+      <div class="side-head">
+        <h2 id="pickerTitle">Zentralen Speicherort wählen</h2>
+        <button class="icon-btn" id="pickerClose" title="Schließen">✕</button>
+      </div>
+      <p class="hint">Alle 3D-Druckdateien in diesem Ordner und seinen Unterordnern werden angezeigt.
+        Notizen und Bewertungen werden im Ordner unter <code>.print-manager/</code> gespeichert und wandern so mit (z. B. auf einem NAS).</p>
+      <div class="picker-path">
+        <input id="pickerPath" spellcheck="false">
+        <button id="pickerGo">Öffnen</button>
+        <button id="pickerNative" title="Systemdialog verwenden">Systemdialog …</button>
+      </div>
+      <div class="picker-body">
+        <ul id="pickerPlaces" class="places"></ul>
+        <ul id="pickerDirs" class="dirs"></ul>
+      </div>
+      <div class="picker-foot">
+        <span id="pickerInfo"></span>
+        <button class="primary" id="pickerUse">Diesen Ordner verwenden</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
