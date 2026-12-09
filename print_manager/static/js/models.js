@@ -237,9 +237,8 @@ export async function parseModel(buffer, ext) {
       break;
     }
     case '3mf': {
-      const res = parse3MF(buffer);
-      object = res.object;
-      triangles = res.triangles;
+      // Dreiecke werden – wie im Server-Index – je Platzierung gezählt (countTriangles)
+      object = parse3MF(buffer).object;
       break;
     }
     case 'gcode': case 'gco': case 'g': {
