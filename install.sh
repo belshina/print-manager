@@ -37,12 +37,12 @@ fi
 
 mkdir -p "$APPDIR" "$BIN" "$(dirname "$DESKTOP")" "$(dirname "$ICON")"
 rm -rf "$APPDIR/print_manager"
-cp -R "$SRC/print_manager" "$APPDIR/"
+cp -R "$SRC/print_manager" "$SRC/start_print_manager.py" "$APPDIR/"
 find "$APPDIR" -name '__pycache__' -type d -prune -exec rm -rf {} +
 
 cat > "$BIN/print-manager" <<SH
 #!/bin/sh
-PYTHONPATH="$APPDIR\${PYTHONPATH:+:\$PYTHONPATH}" exec "$PY" -m print_manager "\$@"
+exec "$PY" "$APPDIR/start_print_manager.py" "\$@"
 SH
 chmod +x "$BIN/print-manager"
 

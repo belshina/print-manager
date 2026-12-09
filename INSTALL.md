@@ -1,0 +1,161 @@
+# Installation
+
+Anleitung für den Betrieb auf dem eigenen Linux-Rechner. Die Paketbefehle gelten für CachyOS und
+andere Arch-Systeme, alles andere ist auf jeder Distribution gleich. Alle Befehle laufen in der
+fish-Shell; wo bash oder zsh etwas anderes brauchen, steht es dabei.
+
+Der Print Manager wird nur für den aktuellen Benutzer installiert, root-Rechte sind nicht nötig.
+Deine Druckdateien werden nur gelesen, nie verändert.
+
+## 1. Voraussetzungen prüfen
+
+```fish
+python3 --version    # 3.8 oder neuer
+git --version
+```
+
+Fehlt etwas:
+
+```fish
+sudo pacman -S --needed python git xdg-utils
+```
+
+Optional:
+
+- `zenity` oder `kdialog`: Ordnerauswahl im gewohnten Systemdialog. Ohne sie gibt es einen eingebauten Ordner-Browser.
+- Chromium, Chrome, Brave, Edge oder Vivaldi: Der Print Manager öffnet sich dann in einem eigenen Fenster statt in einem Browser-Tab.
+
+## 2. Installieren
+
+```fish
+git clone https://github.com/belshina/print-manager ~/print-manager
+cd ~/print-manager
+./install.sh
+```
+
+Den Ordner `~/print-manager` behalten, er wird für Updates gebraucht.
+
+## 3. Erster Start
+
+Über das Anwendungsmenü („Print Manager“) oder im Terminal, gleich mit dem Ordner der Druckdateien:
+
+```fish
+print-manager ~/3D-Druck
+```
+
+Der Ordner wird gemerkt, später genügt `print-manager`. Wechseln lässt er sich jederzeit über den
+Ordner-Knopf oben in der Leiste.
+
+Beim ersten Start wird jede Datei einmal ausgewertet. Bei einer großen Sammlung dauert das etwas,
+danach werden nur neue und geänderte Dateien berechnet.
+
+## 4. Beenden
+
+Über den ⏻-Knopf oben rechts oder mit Strg+C im Terminal.
+
+Wer nur das Fenster oder den Tab schließt, lässt das Programm im Hintergrund weiterlaufen. Ein
+erneuter Start öffnet dann einfach wieder die Oberfläche.
+
+## Aktualisieren
+
+1. Print Manager über ⏻ beenden. Läuft er weiter, zeigt er auch nach dem Update die alte Version.
+2. Neue Version holen und installieren:
+
+```fish
+cd ~/print-manager
+git pull
+./install.sh
+```
+
+Notizen, Bewertungen, Tags und Einstellungen bleiben erhalten.
+
+## Daten sichern
+
+Wichtig ist nur diese eine Datei im Ordner der Druckdateien:
+
+```
+<Druckordner>/.print-manager/library.json
+```
+
+Sie enthält Notizen, Bewertungen und Tags. Der Ordner `.print-manager` ist versteckt: Beim Sichern
+oder Synchronisieren darauf achten, dass versteckte Dateien mitgenommen werden.
+
+Ist der Druckordner schreibgeschützt, liegt die Datei stattdessen unter
+`~/.local/share/print-manager/libraries/`.
+
+Vorschaubilder und Index unter `~/.cache/print-manager/` brauchen keine Sicherung, sie werden bei
+Bedarf neu erzeugt. Selbst aufgenommene Vorschaubilder („📷 Als Vorschau“) liegen ebenfalls dort
+und gehen beim Löschen verloren.
+
+## Deinstallieren
+
+Zuerst über ⏻ beenden, dann:
+
+```fish
+cd ~/print-manager
+./install.sh --uninstall
+```
+
+Notizen und Druckdateien bleiben erhalten. Einstellungen und Cache bei Bedarf zusätzlich löschen:
+
+```fish
+rm -r ~/.config/print-manager ~/.cache/print-manager
+```
+
+## Fehlerbehebung
+
+### `print-manager`: Befehl nicht gefunden
+
+`~/.local/bin` liegt nicht im PATH. Der Start über das Anwendungsmenü funktioniert trotzdem.
+Dauerhaft beheben:
+
+```fish
+fish_add_path ~/.local/bin
+```
+
+Das wirkt sofort und bleibt auch in neuen Terminals erhalten.
+
+Mit bash oder zsh stattdessen diese Zeile in `~/.bashrc` bzw. `~/.zshrc` eintragen und ein neues
+Terminal öffnen:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+### „Port 8765 kann nicht geöffnet werden“
+
+Ein anderes Programm belegt den Port. Einen anderen wählen:
+
+```fish
+print-manager --port 8766
+```
+
+### Nach dem Update ist alles beim Alten
+
+Die alte Version läuft noch im Hintergrund. Beenden und neu starten:
+
+```fish
+pkill -f '(-m |start_)print_manager'
+print-manager
+```
+
+### Maße fehlen oder wirken falsch
+
+Den Print Manager beenden, den Index löschen und neu starten. Er wird automatisch neu aufgebaut,
+Notizen sind davon nicht betroffen:
+
+```fish
+rm -r ~/.cache/print-manager/index
+```
+
+### 3D-Ansicht bleibt leer
+
+Die Ansicht braucht WebGL. Im Browser prüfen, ob die Hardwarebeschleunigung eingeschaltet ist, oder
+testweise einen anderen Browser verwenden. Für STEP, SCAD, FreeCAD und Blender gibt es keine
+3D-Ansicht, diese Dateien werden nur aufgelistet.
+
+### Meldungen im Terminal ansehen
+
+```fish
+PRINT_MANAGER_DEBUG=1 print-manager
+```
