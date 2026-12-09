@@ -204,6 +204,22 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.req("/api/file?path=../../etc/passwd")[0], 403)
         self.assertEqual(self.req("/static/../server.py")[0], 404)
 
+    def test_all_frontend_modules_are_served(self):
+        # Jede Datei der Import-Map bzw. jeder Import muss ausgeliefert werden
+        import re
+        static = Path(__file__).resolve().parent.parent / "print_manager" / "static"
+        html = (static / "index.html").read_text()
+        urls = set(re.findall(r'"(/static/[^"]+\.(?:js|css|svg))"', html))
+        urls |= set(re.findall(r'(?:src|href)="(/static/[^"]+)"', html))
+        urls.add("/static/vendor/three/build/three.module.js")
+        urls.add("/static/vendor/three/build/three.core.js")
+        for js in static.rglob("*.js"):
+            for imp in re.findall(r"from '(\.{1,2}/[^']+)'", js.read_text()):
+                target = (js.parent / imp).resolve()
+                urls.add("/static/" + target.relative_to(static).as_posix())
+        for url in sorted(urls):
+            self.assertEqual(self.req(url)[0], 200, url)
+
     def test_csrf_and_host_protection(self):
         status, _ = self.req("/api/rescan", b"", headers={"X-Print-Manager": "0"}, method="POST")
         self.assertEqual(status, 403)
