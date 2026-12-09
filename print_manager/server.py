@@ -1,0 +1,489 @@
+"""Lokaler HTTP-Server (nur Python-Standardbibliothek) für die Weboberfläche."""
+
+import hashlib
+import ipaddress
+import json
+import mimetypes
+import os
+import shutil
+import subprocess
+import threading
+import urllib.parse
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import APP_NAME, __version__
+from .config import Config, cache_dir
+from .extract import embedded_thumbnail, file_details, image_mime
+from .library import FILE_TYPES, Library
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+MAX_THUMB_UPLOAD = 4 * 1024 * 1024
+MAX_JSON = 1024 * 1024
+
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".json": "application/json",
+}
+
+
+class AppState:
+    def __init__(self, config: Config):
+        self.config = config
+        self.library = None
+        self.lock = threading.Lock()
+        self.thumb_dir = cache_dir() / "thumbs"
+        self.thumb_dir.mkdir(parents=True, exist_ok=True)
+        self._details_cache = {}
+        self.error = None
+        if config.library:
+            try:
+                self.open_library(config.library, save=False)
+            except OSError as exc:
+                self.error = "Bibliothek nicht gefunden: %s (%s)" % (config.library, exc)
+
+    def open_library(self, path: str, save: bool = True) -> Library:
+        lib = Library(path)
+        with self.lock:
+            self.library = lib
+            self.error = None
+        if save:
+            self.config.set_library(str(lib.root))
+        threading.Thread(target=lib.scan, daemon=True).start()
+        return lib
+
+    def thumb_key(self, full: Path) -> str:
+        st = full.stat()
+        raw = "%s|%d|%d" % (full, st.st_size, st.st_mtime_ns)
+        return hashlib.sha1(raw.encode("utf-8", "surrogateescape")).hexdigest()
+
+    def details(self, full: Path, ext: str) -> dict:
+        key = self.thumb_key(full)
+        if key not in self._details_cache:
+            if len(self._details_cache) > 2000:
+                self._details_cache.clear()
+            self._details_cache[key] = file_details(full, ext)
+        return self._details_cache[key]
+
+
+def _which(*names):
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def pick_folder_native(start: str = None):
+    """Nativen Ordnerdialog öffnen (zenity, kdialog, yad oder qarma)."""
+    start = start or str(Path.home())
+    tool = _which("zenity", "qarma", "kdialog", "yad")
+    if not tool:
+        return None, "Kein Dialogprogramm gefunden (zenity oder kdialog installieren) – bitte den eingebauten Ordner-Browser verwenden."
+    name = os.path.basename(tool)
+    if name == "kdialog":
+        cmd = [tool, "--getexistingdirectory", start, "--title", "Speicherort für 3D-Druckdateien wählen"]
+    elif name == "yad":
+        cmd = [tool, "--file", "--directory", "--filename", start.rstrip("/") + "/", "--title=Speicherort wählen"]
+    else:
+        cmd = [tool, "--file-selection", "--directory", "--filename", start.rstrip("/") + "/",
+               "--title=Speicherort für 3D-Druckdateien wählen"]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, str(exc)
+    path = res.stdout.strip()
+    if res.returncode != 0 or not path:
+        return None, None  # abgebrochen
+    return path, None
+
+
+def open_with_system(path: Path, reveal: bool = False):
+    if reveal:
+        gdbus = _which("gdbus")
+        if gdbus:
+            uri = path.as_uri()
+            try:
+                res = subprocess.run(
+                    [gdbus, "call", "--session", "--dest", "org.freedesktop.FileManager1",
+                     "--object-path", "/org/freedesktop/FileManager1",
+                     "--method", "org.freedesktop.FileManager1.ShowItems", "['%s']" % uri, ""],
+                    capture_output=True, timeout=5)
+                if res.returncode == 0:
+                    return None
+            except (OSError, subprocess.SubprocessError):
+                pass
+        path = path.parent
+    opener = _which("xdg-open", "gio", "kde-open", "gnome-open")
+    if not opener:
+        return "xdg-open wurde nicht gefunden."
+    cmd = [opener, "open", str(path)] if os.path.basename(opener) == "gio" else [opener, str(path)]
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        return str(exc)
+    return None
+
+
+def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "PrintManager/" + __version__
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt, *args):  # leiser Server
+            if os.environ.get("PRINT_MANAGER_DEBUG"):
+                super().log_message(fmt, *args)
+
+        # ---------------------------------------------------------- Hilfen
+        def _host_ok(self) -> bool:
+            if lan_mode:
+                return True
+            return (self.headers.get("Host") or "").lower() in allowed_hosts
+
+        def _client_is_local(self) -> bool:
+            try:
+                return ipaddress.ip_address(self.client_address[0]).is_loopback
+            except ValueError:
+                return False
+
+        def _send(self, status, body=b"", ctype="text/plain; charset=utf-8", headers=None):
+            if isinstance(body, str):
+                body = body.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _json(self, data, status=HTTPStatus.OK):
+            self._send(status, json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8",
+                       {"Cache-Control": "no-store"})
+
+        def _error(self, status, message):
+            self._json({"error": message}, status)
+
+        def _query(self):
+            return urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+
+        def _param(self, name, default=None):
+            values = self._query().get(name)
+            return values[0] if values else default
+
+        def _read_body(self, limit):
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > limit:
+                raise ValueError("Anfrage zu groß")
+            return self.rfile.read(length) if length else b""
+
+        def _read_json(self):
+            body = self._read_body(MAX_JSON)
+            return json.loads(body.decode("utf-8")) if body else {}
+
+        def _library(self):
+            lib = state.library
+            if lib is None:
+                self._error(HTTPStatus.CONFLICT, "Noch kein Speicherort gewählt")
+            return lib
+
+        def _resolve_file(self, lib):
+            rel = self._param("path", "")
+            try:
+                full = lib.resolve(rel)
+            except (ValueError, PermissionError) as exc:
+                self._error(HTTPStatus.FORBIDDEN, str(exc))
+                return None, None
+            if not full.is_file() or full.suffix.lower() not in FILE_TYPES:
+                self._error(HTTPStatus.NOT_FOUND, "Datei nicht gefunden")
+                return None, None
+            return rel, full
+
+        # ---------------------------------------------------------- Routing
+        def do_HEAD(self):
+            self.do_GET()
+
+        def do_GET(self):
+            if not self._host_ok():
+                return self._error(HTTPStatus.FORBIDDEN, "Ungültiger Host")
+            route = urllib.parse.urlsplit(self.path).path
+            try:
+                if route in ("/", "/index.html"):
+                    return self._static("index.html")
+                if route.startswith("/static/"):
+                    return self._static(urllib.parse.unquote(route[len("/static/"):]))
+                handler = {
+                    "/api/ping": self.api_ping,
+                    "/api/state": self.api_state,
+                    "/api/files": self.api_files,
+                    "/api/file": self.api_file,
+                    "/api/thumb": self.api_thumb_get,
+                    "/api/details": self.api_details,
+                    "/api/browse": self.api_browse,
+                }.get(route)
+                if handler:
+                    return handler()
+                self._error(HTTPStatus.NOT_FOUND, "Nicht gefunden")
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def do_POST(self):
+            if not self._host_ok():
+                return self._error(HTTPStatus.FORBIDDEN, "Ungültiger Host")
+            # Schutz gegen Cross-Site-Requests: eigener Header erzwingt CORS-Preflight
+            if self.headers.get("X-Print-Manager") != "1":
+                return self._error(HTTPStatus.FORBIDDEN, "Fehlender Header")
+            route = urllib.parse.urlsplit(self.path).path
+            handler = {
+                "/api/meta": self.api_meta,
+                "/api/thumb": self.api_thumb_post,
+                "/api/rescan": self.api_rescan,
+                "/api/library": self.api_library,
+                "/api/pick-folder": self.api_pick_folder,
+                "/api/open": self.api_open,
+                "/api/shutdown": self.api_shutdown,
+            }.get(route)
+            try:
+                if handler:
+                    return handler()
+                self._error(HTTPStatus.NOT_FOUND, "Nicht gefunden")
+            except ValueError as exc:
+                self._error(HTTPStatus.BAD_REQUEST, str(exc))
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        # ---------------------------------------------------------- Statisch
+        def _static(self, rel):
+            full = (STATIC_DIR / rel).resolve()
+            if STATIC_DIR not in full.parents or not full.is_file():
+                return self._error(HTTPStatus.NOT_FOUND, "Nicht gefunden")
+            ctype = CONTENT_TYPES.get(full.suffix.lower()) or mimetypes.guess_type(str(full))[0] or "application/octet-stream"
+            cache = "public, max-age=86400" if "/vendor/" in full.as_posix() else "no-cache"
+            self._send(HTTPStatus.OK, full.read_bytes(), ctype, {"Cache-Control": cache})
+
+        # ---------------------------------------------------------- API
+        def api_ping(self):
+            self._json({"app": APP_NAME, "version": __version__})
+
+        def api_state(self):
+            lib = state.library
+            self._json({
+                "version": __version__,
+                "library": str(lib.root) if lib else None,
+                "meta_file": str(lib.meta_path) if lib else None,
+                "scanning": bool(lib and lib.scanning),
+                "last_scan": lib.last_scan if lib else None,
+                "recent": state.config.data.get("recent", []),
+                "error": state.error,
+                "local": self._client_is_local(),
+                "auto_thumbnail_max_mb": state.config.data.get("auto_thumbnail_max_mb", 80),
+                "home": str(Path.home()),
+            })
+
+        def api_files(self):
+            lib = self._library()
+            if lib is None:
+                return
+            self._json({"files": lib.files(), "tags": lib.all_tags(), "scanning": lib.scanning})
+
+        def api_file(self):
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            size = full.stat().st_size
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Cache-Control", "no-cache")
+            if self._param("download"):
+                quoted = urllib.parse.quote(full.name)
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quoted)
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            with open(full, "rb") as fh:
+                shutil.copyfileobj(fh, self.wfile, 1 << 20)
+
+        def api_thumb_get(self):
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            key = state.thumb_key(full)
+            for ext, ctype in ((".png", "image/png"), (".jpg", "image/jpeg")):
+                cached = state.thumb_dir / (key + ext)
+                if cached.is_file():
+                    return self._send(HTTPStatus.OK, cached.read_bytes(), ctype,
+                                      {"Cache-Control": "private, max-age=31536000, immutable"})
+            marker = state.thumb_dir / (key + ".none")
+            if not marker.exists():
+                data = embedded_thumbnail(full, full.suffix)
+                if data:
+                    mime = image_mime(data)
+                    ext = ".png" if mime == "image/png" else ".jpg"
+                    (state.thumb_dir / (key + ext)).write_bytes(data)
+                    return self._send(HTTPStatus.OK, data, mime,
+                                      {"Cache-Control": "private, max-age=31536000, immutable"})
+                marker.touch()
+            self._send(HTTPStatus.NOT_FOUND, b"", "text/plain", {"Cache-Control": "no-store"})
+
+        def api_thumb_post(self):
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            data = self._read_body(MAX_THUMB_UPLOAD)
+            if image_mime(data) != "image/png":
+                raise ValueError("Nur PNG erlaubt")
+            key = state.thumb_key(full)
+            (state.thumb_dir / (key + ".png")).write_bytes(data)
+            (state.thumb_dir / (key + ".none")).unlink(missing_ok=True)
+            self._json({"ok": True})
+
+        def api_details(self):
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            st = full.stat()
+            self._json({
+                "path": rel,
+                "abs": str(full),
+                "size": st.st_size,
+                "mtime": int(st.st_mtime),
+                "info": state.details(full, full.suffix),
+                "meta": lib.get_meta(rel),
+            })
+
+        def api_meta(self):
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            data = self._read_json()
+            if not isinstance(data, dict):
+                raise ValueError("JSON-Objekt erwartet")
+            self._json({"meta": lib.update_meta(rel, data), "tags": lib.all_tags()})
+
+        def api_rescan(self):
+            lib = self._library()
+            if lib is None:
+                return
+            threading.Thread(target=lib.scan, daemon=True).start()
+            self._json({"ok": True})
+
+        def api_library(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            data = self._read_json()
+            path = str(data.get("path") or "").strip()
+            if not path:
+                raise ValueError("Kein Pfad angegeben")
+            try:
+                lib = state.open_library(os.path.expanduser(path))
+            except NotADirectoryError:
+                return self._error(HTTPStatus.BAD_REQUEST, "Ordner existiert nicht: %s" % path)
+            except OSError as exc:
+                return self._error(HTTPStatus.BAD_REQUEST, str(exc))
+            self._json({"library": str(lib.root)})
+
+        def api_pick_folder(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            lib = state.library
+            path, err = pick_folder_native(str(lib.root) if lib else None)
+            self._json({"path": path, "error": err})
+
+        def api_browse(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            raw = self._param("path") or str(Path.home())
+            try:
+                cur = Path(os.path.expanduser(raw)).resolve()
+                entries = []
+                with os.scandir(cur) as it:
+                    for e in it:
+                        try:
+                            if e.is_dir() and (self._param("hidden") or not e.name.startswith(".")):
+                                entries.append(e.name)
+                        except OSError:
+                            continue
+            except OSError as exc:
+                return self._error(HTTPStatus.BAD_REQUEST, "Ordner kann nicht gelesen werden: %s" % exc)
+            entries.sort(key=str.lower)
+            count = 0
+            try:
+                for e in os.scandir(cur):
+                    if e.is_file() and os.path.splitext(e.name)[1].lower() in FILE_TYPES:
+                        count += 1
+            except OSError:
+                pass
+            places = [("Persönlicher Ordner", str(Path.home()))]
+            for label, p in (("Dokumente", "~/Documents"), ("Dokumente", "~/Dokumente"),
+                             ("Downloads", "~/Downloads"), ("Medien", "/media"), ("Medien", "/run/media"),
+                             ("Mounts", "/mnt")):
+                p = os.path.expanduser(p)
+                if os.path.isdir(p):
+                    places.append((label, p))
+            self._json({
+                "path": str(cur),
+                "parent": str(cur.parent) if cur.parent != cur else None,
+                "dirs": entries,
+                "printfiles": count,
+                "places": [{"label": l, "path": p} for l, p in places],
+            })
+
+        def api_open(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            err = open_with_system(full, reveal=bool(self._param("reveal")))
+            if err:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, err)
+            self._json({"ok": True})
+
+        def api_shutdown(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            self._json({"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+    return Handler
+
+
+def create_server(state: AppState, host: str, port: int) -> ThreadingHTTPServer:
+    lan_mode = host not in ("127.0.0.1", "localhost", "::1")
+    server = ThreadingHTTPServer((host, port), BaseHTTPRequestHandler)
+    port = server.server_address[1]  # tatsächlicher Port (bei port=0)
+    allowed = set()
+    for name in ("127.0.0.1", "localhost", "[::1]"):
+        allowed.add("%s:%d" % (name, port))
+        if port == 80:
+            allowed.add(name)
+    server.RequestHandlerClass = make_handler(state, allowed, lan_mode)
+    server.daemon_threads = True
+    return server

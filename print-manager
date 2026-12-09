@@ -1,0 +1,9 @@
+#!/bin/sh
+# Startet den Print Manager direkt aus dem entpackten/geklonten Ordner.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+PY="$(command -v python3 || command -v python)"
+if [ -z "$PY" ]; then
+    echo "Python 3 wird benötigt (Paket 'python3' installieren)." >&2
+    exit 1
+fi
+PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m print_manager "$@"

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "print-manager"
+version = "1.0.0"
+description = "Vorschau, Notizen und Bewertungen für 3D-Druckdateien (STL, 3MF, OBJ, G-Code)"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+print-manager = "print_manager.__main__:main"
+
+[tool.setuptools]
+packages = ["print_manager"]
+
+[tool.setuptools.package-data]
+print_manager = ["static/*", "static/js/*", "static/vendor/three/*", "static/vendor/three/build/*", "static/vendor/three/addons/*/*"]
