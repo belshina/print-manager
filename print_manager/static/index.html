@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Print Manager</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <script>
+    // Gewähltes Design vor dem ersten Zeichnen setzen (kein Aufblitzen)
+    try {
+      const t = JSON.parse(localStorage.getItem('print-manager.prefs') || '{}').theme;
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="/static/style.css">
   <script type="importmap">
     {
@@ -31,6 +38,9 @@
     </div>
     <button id="rescanBtn" class="icon-btn" title="Ordner neu einlesen">
       <svg viewBox="0 0 24 24" class="ico"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+    </button>
+    <button id="themeBtn" class="icon-btn" title="Design: Automatisch">
+      <svg viewBox="0 0 24 24" class="ico" id="themeIco"></svg>
     </button>
     <button id="quitBtn" class="icon-btn" title="Print Manager beenden">
       <svg viewBox="0 0 24 24" class="ico"><path d="M12 3v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
