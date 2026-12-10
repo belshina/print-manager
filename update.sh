@@ -17,7 +17,8 @@ main() {
         exit 1
     fi
     before="$(git rev-parse HEAD)"
-    if ! git pull --ff-only; then
+    # Installiert wird immer main, also nur, was schon gemergt ist
+    if ! { git fetch origin main && git switch -q main && git pull -q --ff-only; }; then
         echo "Update nicht möglich, es wurde nichts installiert. Die Meldung von git steht oben." >&2
         exit 1
     fi

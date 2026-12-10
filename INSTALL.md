@@ -78,6 +78,26 @@ danach werden nur neue und geänderte Dateien berechnet.
 Wer nur das Fenster oder den Tab schließt, lässt das Programm im Hintergrund weiterlaufen. Ein
 erneuter Start öffnet dann einfach wieder die Oberfläche.
 
+## Neue Version testen, bevor sie gemergt wird
+
+```fish
+~/werkzeuge/print-manager/test.sh
+```
+
+Das Skript holt den offenen Pull Request, führt die automatischen Tests aus und startet ihn mit einer
+Kopie der Sammlung in `~/3D-Druck-Test`. Dort darf alles ausprobiert werden: Echte Dateien, Notizen,
+Einstellungen und die installierte Version bleiben unberührt. Sie darf dabei auch weiterlaufen.
+
+| Befehl | Wirkung |
+|---|---|
+| `test.sh` | offenen Pull Request testen |
+| `test.sh 6` | Pull Request Nr. 6 testen, falls mehrere offen sind |
+| `test.sh --neu` | Testordner vorher frisch aus der echten Sammlung kopieren |
+| `test.sh --sammlung ~/3D-Druck` | echte Sammlung selbst angeben |
+
+Alles in Ordnung: Pull Request auf GitHub mergen und aktualisieren, siehe nächster Abschnitt.
+Andernfalls nicht mergen, nach der Korrektur `test.sh` einfach erneut starten.
+
 ## Aktualisieren
 
 Print Manager über ⏻ beenden, dann:
@@ -86,7 +106,7 @@ Print Manager über ⏻ beenden, dann:
 ~/werkzeuge/print-manager/update.sh
 ```
 
-Das Skript holt die neue Version von GitHub, zeigt die Neuerungen und installiert sie. Läuft der
+Das Skript holt die neue Version von GitHub (immer `main`, also nur Gemergtes), zeigt die Neuerungen und installiert sie. Läuft der
 Print Manager noch, bricht es mit einem Hinweis ab.
 
 Notizen, Bewertungen, Tags und Einstellungen bleiben erhalten.

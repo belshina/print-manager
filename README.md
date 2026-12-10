@@ -54,7 +54,7 @@ cd ~/werkzeuge/print-manager
 
 Danach gibt es „Print Manager“ im Anwendungsmenü sowie den Befehl `print-manager`.
 Die Installation erfolgt nur für den aktuellen Benutzer (kein root nötig).
-Aktualisieren mit `./update.sh`, entfernen mit `./install.sh --uninstall`.
+Offene Pull Requests testen mit `./test.sh`, aktualisieren mit `./update.sh`, entfernen mit `./install.sh --uninstall`.
 
 Ausführliche Anleitung mit Aktualisieren, Datensicherung und Fehlerbehebung: [INSTALL.md](INSTALL.md).
 
