@@ -47,8 +47,8 @@ Optional: `zenity` oder `kdialog` für den nativen Ordnerdialog (sonst eingebaut
 ## Installation
 
 ```sh
-git clone https://github.com/belshina/print-manager ~/Werkzeuge/print-manager
-cd ~/Werkzeuge/print-manager
+git clone https://github.com/belshina/print-manager ~/werkzeuge/print-manager
+cd ~/werkzeuge/print-manager
 ./install.sh
 ```
 

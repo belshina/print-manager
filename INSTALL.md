@@ -29,9 +29,9 @@ Optional:
 ## 2. Installieren
 
 ```fish
-mkdir -p ~/Werkzeuge
-git clone https://github.com/belshina/print-manager ~/Werkzeuge/print-manager
-cd ~/Werkzeuge/print-manager
+mkdir -p ~/werkzeuge
+git clone https://github.com/belshina/print-manager ~/werkzeuge/print-manager
+cd ~/werkzeuge/print-manager
 ./install.sh
 ```
 
@@ -39,7 +39,7 @@ Dabei entstehen zwei Orte mit verschiedenen Aufgaben:
 
 | Ort | Aufgabe |
 |---|---|
-| `~/Werkzeuge/print-manager` | Quellordner von GitHub, nur für Installation und Updates. Bitte behalten. |
+| `~/werkzeuge/print-manager` | Quellordner von GitHub, nur für Installation und Updates. Bitte behalten. |
 | `~/.local/share/print-manager/app` | das installierte Programm, startet über Menü oder `print-manager`. Nichts von Hand ändern. |
 
 Druckdateien gehören in keinen der beiden Ordner, sondern in einen eigenen, etwa `~/3D-Druck`.
@@ -50,7 +50,7 @@ Wer das Repo bisher als ZIP heruntergeladen hat, holt es einmalig neu. Zuerst de
 ⏻ beenden. Heißt der alte Ordner genau `print-manager`, ihn vorher umbenennen:
 
 ```fish
-mv ~/Werkzeuge/print-manager ~/Werkzeuge/print-manager-alt
+mv ~/werkzeuge/print-manager ~/werkzeuge/print-manager-alt
 ```
 
 Dann wie oben klonen und `./install.sh` ausführen. Notizen und Einstellungen werden weiter gefunden,
@@ -83,7 +83,7 @@ erneuter Start öffnet dann einfach wieder die Oberfläche.
 Print Manager über ⏻ beenden, dann:
 
 ```fish
-~/Werkzeuge/print-manager/update.sh
+~/werkzeuge/print-manager/update.sh
 ```
 
 Das Skript holt die neue Version von GitHub, zeigt die Neuerungen und installiert sie. Läuft der
@@ -118,7 +118,7 @@ und gehen beim Löschen verloren.
 Zuerst über ⏻ beenden, dann:
 
 ```fish
-~/Werkzeuge/print-manager/install.sh --uninstall
+~/werkzeuge/print-manager/install.sh --uninstall
 ```
 
 Notizen und Druckdateien bleiben erhalten. Einstellungen und Cache bei Bedarf zusätzlich löschen:

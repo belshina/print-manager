@@ -9,7 +9,7 @@ main() {
     if [ ! -e .git ]; then
         echo "Dieser Ordner stammt aus einem ZIP-Download und kann sich nicht selbst aktualisieren." >&2
         echo "Einmalig neu holen (siehe INSTALL.md, Abschnitt „Umstieg vom ZIP-Download“):" >&2
-        echo "  git clone https://github.com/belshina/print-manager ~/Werkzeuge/print-manager" >&2
+        echo "  git clone https://github.com/belshina/print-manager ~/werkzeuge/print-manager" >&2
         exit 1
     fi
     if pgrep -u "$(id -u)" -f '(-m |start_)print_manager' >/dev/null 2>&1; then
