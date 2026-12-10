@@ -134,6 +134,7 @@
         <div class="viewer-tools">
           <button id="vReset" title="Ansicht zurücksetzen">⟲ Ansicht</button>
           <button id="vWire" title="Drahtgitter umschalten">▦ Gitter</button>
+          <button id="vOverhang" class="hidden" title="Flächen rot färben, die beim Druck Stützen brauchen">◭ Überhang</button>
           <button id="vTravel" class="hidden" title="Leerfahrten anzeigen">↝ Leerfahrten</button>
           <button id="vThumb" title="Aktuelle Ansicht als Vorschaubild speichern">📷 Als Vorschau</button>
           <button id="v3d" class="hidden" title="3D-Ansicht laden">3D laden</button>
@@ -142,6 +143,16 @@
           <label>Schicht <span id="layerVal"></span></label>
           <input id="layerRange" type="range" min="0" value="0">
         </div>
+        <div id="overhangBox" class="overhang-box hidden">
+          <div class="overhang-row">
+            <label for="overhangRange" title="Winkel gegen die Senkrechte. Gilt für die Ausrichtung in der Datei. Die Auflagefläche ist ausgenommen, Brücken erscheinen ebenfalls rot.">Rot ab <b id="overhangVal">45°</b></label>
+            <input id="overhangRange" type="range" min="10" max="85" step="1" value="45">
+            <span id="overhangStat" class="overhang-stat"></span>
+            <button id="overhangBelow" title="Modell schräg von unten zeigen, dort liegen die Überhänge">Von unten</button>
+          </div>
+          <p class="overhang-hint">0° ist eine senkrechte Wand, 90° eine waagerechte Decke. <span id="overhangSlicer"></span>
+            Gilt für die Ausrichtung in der Datei. <span class="overhang-more">Die Auflagefläche ist ausgenommen,
+            Brücken werden nicht erkannt und erscheinen ebenfalls rot.</span></p>        </div>
         <button class="nav prev" id="prevBtn" title="Vorherige Datei (←)">‹</button>
         <button class="nav next" id="nextBtn" title="Nächste Datei (→)">›</button>
       </div>

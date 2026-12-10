@@ -204,6 +204,14 @@ button.mini { padding: 4px 8px; font-size: 12px; }
 .layer-box { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 10px; align-items: center; background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; }
 .layer-box input { flex: 1; }
 .layer-box label { white-space: nowrap; color: var(--muted); }
+.overhang-box { position: absolute; left: 12px; right: 12px; bottom: 12px; background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: 13px; }
+.overhang-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.overhang-row label { white-space: nowrap; color: var(--muted); }
+.overhang-row label b { color: #dc2626; display: inline-block; min-width: 3ch; }
+.overhang-row input { flex: 1; min-width: 120px; }
+.overhang-stat { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.overhang-row button { font-size: 12px; padding: 2px 8px; }
+.overhang-hint { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
 .nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 28px; padding: 2px 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); }
 .nav.prev { left: 12px; }
 .nav.next { right: 12px; }
@@ -340,6 +348,11 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
   .brand span { display: none; }
 }
 @media (max-width: 600px) {
+  /* Ampel-Regler kompakt, damit das Modell sichtbar bleibt */
+  .overhang-box { left: 8px; right: 8px; bottom: 8px; padding: 4px 8px; }
+  .overhang-row { gap: 6px 8px; }
+  .overhang-row input { order: 5; flex-basis: 100%; }
+  .overhang-more { display: none; }
   /* Handy: nichts breiter als der Bildschirm, Suche in eigener Zeile */
   .topbar { flex-wrap: wrap; gap: 8px; }
   .library-btn { flex: 1; min-width: 0; max-width: none; }

@@ -12,6 +12,8 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
   zuletzt genutzte Ordner werden gemerkt.
 - **Vorschau** für STL, 3MF, OBJ, PLY, AMF und G-Code als Kachel und als drehbare 3D-Ansicht
   (Maus: drehen, zoomen, verschieben). Bei G-Code mit Schicht-Regler und optionalen Leerfahrten.
+- **Überhang-Ampel**: färbt im 3D-Viewer die Flächen rot, die beim Druck Stützen brauchen,
+  mit einstellbarem Grenzwinkel.
 - **Eingebettete Vorschaubilder** aus 3MF (PrusaSlicer, Bambu Studio, OrcaSlicer, Cura),
   G-Code und binärem G-Code (`.bgcode`) werden direkt genutzt.
 - **Druckinfos** aus G-Code: Slicer, Druckzeit, Filamentmenge, Material, Schichthöhe, Temperaturen …
@@ -100,6 +102,24 @@ Sicherung an: `.print-manager/library.vor-druckhistorie.json`.
 Fotos hochladen und entfernen geht nur am Rechner selbst. Hochladen direkt vom Handy ist
 zurückgestellt, bis es einen Zugriffsschutz gibt (siehe `PLAN.md`).
 
+### Überhang-Ampel
+
+**◭ Überhang** über der 3D-Ansicht färbt das Modell grau und alle Flächen rot, die so steil nach unten
+zeigen, dass sie beim Druck Stützen brauchen. Der Regler stellt den Grenzwinkel ein (Standard 45°,
+wird gemerkt), daneben steht, wie viel Fläche rot ist. **Von unten** dreht die Ansicht schräg unter
+das Modell, dort liegen die Überhänge.
+
+- Der Winkel wird **gegen die Senkrechte** gemessen: 0° ist eine senkrechte Wand, 90° eine waagerechte
+  Decke. Manche Slicer zählen von der Waagerechten, dort heißt derselbe Wert 90° minus Reglerwert;
+  die Zeile unter dem Regler rechnet das um.
+- Rot ist, was den Grenzwinkel überschreitet. Eine 45°-Fase bleibt bei 45° grau.
+- Die Auflagefläche (alle drei Eckpunkte höchstens 0,05 mm über dem tiefsten Punkt) ist ausgenommen.
+- Es gilt die Ausrichtung in der Datei. Dreht man das Teil im Slicer, sieht es anders aus.
+- Brücken werden nicht erkannt und erscheinen ebenfalls rot.
+- Ampel, Gitter und normale Ansicht lassen sich ohne Neuladen wechseln. Das gespeicherte
+  Vorschaubild („📷 Als Vorschau“) bleibt ungefärbt.
+- Nicht bei G-Code und Punktwolken.
+
 ### Dubletten aufräumen
 
 Der Knopf **Dubletten** zeigt alle Verdachtsfälle nebeneinander:
@@ -181,6 +201,14 @@ Die Tests laufen ab Python 3.8. Sie decken unter anderem STL binär/ASCII, 3MF m
 Objekten und Transformationen, defekte Dateien, den unveränderten zweiten Scan und den
 Maßfilter mit gedrehter Ausrichtung ab.
 
+Die Tests der Überhang-Ampel (`tests/test_overhang.py`) rechnen mit Node.js und werden ohne Node.js
+übersprungen. Im echten Browser (benötigt Playwright mit Chromium):
+
+```sh
+python3 tools/check_overhang.py [ORDNER FÜR SCREENSHOTS]   # Ampel: STL gegen 3MF, 1 Mio. Dreiecke
+python3 tools/check_dupes_ui.py [ORDNER FÜR SCREENSHOTS]   # Dubletten-Ansicht
+```
+
 Abgleich der Server-Maße mit dem Viewer (benötigt Node.js und Playwright mit Chromium):
 
 ```sh
@@ -192,7 +220,8 @@ Aufbau: `print_manager/` enthält einen kleinen HTTP-Server (`server.py`, nur St
 die Bibliotheks-/Metadatenverwaltung (`library.py`), den SQLite-Index (`index.py`), die
 Geometrie-Auswertung in reinem Python (`geometry.py`), Suche und Maßfilter (`finder.py`),
 die Dubletten-Erkennung samt Papierkorb (`duplicates.py`), die Druckhistorie mit Fotos (`history.py`) und das
-Auslesen eingebetteter Vorschaubilder (`extract.py`).
+Auslesen eingebetteter Vorschaubilder (`extract.py`). Die Überhang-Ampel rechnet im Browser
+(`static/js/overhang.js`).
 Die Oberfläche liegt in `print_manager/static/` und nutzt das mitgelieferte
 [three.js](https://threejs.org) (MIT-Lizenz, `static/vendor/three/`) – es wird also keine
 Internetverbindung benötigt.

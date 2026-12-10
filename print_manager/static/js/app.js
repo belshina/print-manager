@@ -15,7 +15,7 @@ const state = {
   current: -1,
   thumbVersion: new Map(),
   prefs: Object.assign(
-    { kind: '', folder: '', rating: '0', printed: '', result: '', material: '', tag: '', sort: 'name', tile: 210, theme: 'auto', fit: ['', '', ''] },
+    { kind: '', folder: '', rating: '0', printed: '', result: '', material: '', tag: '', sort: 'name', tile: 210, theme: 'auto', fit: ['', '', ''], overhang: 45 },
     JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'),
   ),
 };
@@ -517,6 +517,8 @@ async function loadViewer(f, force = false) {
   img.classList.add('hidden');
   $('#layerBox').classList.add('hidden');
   $('#vTravel').classList.add('hidden');
+  $('#vOverhang').classList.add('hidden');
+  $('#overhangBox').classList.add('hidden');
   $('#v3d').classList.add('hidden');
   viewer ||= new Viewer($('#viewer'));
   viewer.clear();
@@ -547,6 +549,7 @@ async function loadViewer(f, force = false) {
     if (token !== loadToken) { disposeObject(object); return; }
     viewer.setObject(object);
     viewer.setWireframe($('#vWire').classList.contains('on'));
+    updateOverhang();
     showMsg('');
     viewerStats = stats;
     window.printManager = { path: f.path, viewerStats: stats, index: f.index };
@@ -569,6 +572,42 @@ async function loadViewer(f, force = false) {
     showMsg('3D-Vorschau nicht möglich: ' + err.message);
     showEmbedded();
   }
+}
+
+// ------------------------------------------------------------------ Überhang-Ampel
+function overhangLimit() {
+  const v = Math.round(+state.prefs.overhang);
+  return v >= 10 && v <= 85 ? v : 45;
+}
+
+function showOverhangStat() {
+  const st = viewer?.overhangStats();
+  if (!st) { $('#overhangStat').textContent = ''; return; }
+  const share = st.totalArea > 0 ? st.area / st.totalArea * 100 : 0;
+  const pct = share > 0 && share < 1 ? '< 1' : Math.round(share).toLocaleString('de-DE');
+  $('#overhangStat').textContent = st.triangles
+    ? `rot: ${(st.area / 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} cm² (${pct} %)`
+    : 'nichts rot';
+  if (window.printManager) window.printManager.overhang = { limit: overhangLimit(), ...st };
+}
+
+function applyOverhangLimit() {
+  const limit = overhangLimit();
+  viewer?.setOverhangLimit(limit);
+  $('#overhangVal').textContent = limit + '°';
+  $('#overhangSlicer').textContent = `Gegen die Waagerechte gezählt, wie in manchen Slicern: ${90 - limit}°.`;
+}
+
+function updateOverhang() {
+  const btn = $('#vOverhang');
+  const possible = !!viewer?.canOverhang();
+  btn.classList.toggle('hidden', !possible);
+  const on = possible && btn.classList.contains('on');
+  $('#overhangRange').value = overhangLimit();
+  applyOverhangLimit();
+  viewer?.setOverhang(on);
+  $('#overhangBox').classList.toggle('hidden', !on);
+  showOverhangStat();
 }
 
 function renderInfo(f, stats, info) {
@@ -852,6 +891,16 @@ function bind() {
 
   $('#vReset').onclick = () => viewer?.resetView();
   $('#vWire').onclick = (e) => { e.currentTarget.classList.toggle('on'); viewer?.setWireframe(e.currentTarget.classList.contains('on')); };
+  $('#vOverhang').onclick = (e) => { e.currentTarget.classList.toggle('on'); updateOverhang(); };
+  let overhangFrame = 0;
+  $('#overhangRange').oninput = (e) => {
+    state.prefs.overhang = +e.target.value;
+    applyOverhangLimit();
+    // Fläche höchstens einmal je Bild neu zählen
+    if (!overhangFrame) overhangFrame = requestAnimationFrame(() => { overhangFrame = 0; showOverhangStat(); });
+  };
+  $('#overhangRange').onchange = () => savePrefs();
+  $('#overhangBelow').onclick = () => viewer?.resetView(true);
   $('#vTravel').onclick = (e) => { e.currentTarget.classList.toggle('on'); viewer?.setTravel(e.currentTarget.classList.contains('on')); };
   $('#v3d').onclick = () => loadViewer(currentFile(), true);
   $('#layerRange').oninput = (e) => {
