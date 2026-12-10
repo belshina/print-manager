@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Print Manager</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <script>
+    // Gewähltes Design vor dem ersten Zeichnen setzen (kein Aufblitzen)
+    try {
+      const t = JSON.parse(localStorage.getItem('print-manager.prefs') || '{}').theme;
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="/static/style.css">
   <script type="importmap">
     {
@@ -31,6 +38,12 @@
     </div>
     <button id="rescanBtn" class="icon-btn" title="Ordner neu einlesen">
       <svg viewBox="0 0 24 24" class="ico"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+    </button>
+    <button id="settingsBtn" class="icon-btn" title="Einstellungen (Drucker-Bauraum)">
+      <svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+    <button id="themeBtn" class="icon-btn" title="Design: Automatisch">
+      <svg viewBox="0 0 24 24" class="ico" id="themeIco"></svg>
     </button>
     <button id="quitBtn" class="icon-btn" title="Print Manager beenden">
       <svg viewBox="0 0 24 24" class="ico"><path d="M12 3v9"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
@@ -60,7 +73,19 @@
       <option value="yes">Schon gedruckt</option>
       <option value="no">Noch nicht gedruckt</option>
       <option value="notes">Mit Notizen</option>
+      <option value="toobig" id="toobigOpt">Zu groß für Drucker</option>
     </select>
+    <div class="fit" id="fitBox" title="Nur Modelle zeigen, die in diesen Raum passen (Ausrichtung egal)">
+      <span>Passt in</span>
+      <input id="fitL" type="number" min="0" step="any" placeholder="L" aria-label="Länge in mm">
+      <span>×</span>
+      <input id="fitB" type="number" min="0" step="any" placeholder="B" aria-label="Breite in mm">
+      <span>×</span>
+      <input id="fitH" type="number" min="0" step="any" placeholder="H" aria-label="Höhe in mm">
+      <span>mm</span>
+      <button id="fitPrinter" class="mini" title="Bauraum des Druckers eintragen">Drucker</button>
+      <button id="fitClear" class="mini" title="Maßfilter löschen">✕</button>
+    </div>
     <select id="tagFilter" title="Tag"><option value="">Alle Tags</option></select>
     <select id="sortBy" title="Sortierung">
       <option value="name">Name A–Z</option>
@@ -170,6 +195,33 @@
         <button class="primary" id="pickerUse">Diesen Ordner verwenden</button>
       </div>
     </div>
+  </div>
+
+  <!-- Einstellungen -->
+  <div id="settings" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <form class="settings" id="settingsForm">
+      <div class="side-head">
+        <h2 id="settingsTitle">Einstellungen</h2>
+        <button type="button" class="icon-btn" id="settingsClose" title="Schließen">✕</button>
+      </div>
+      <fieldset>
+        <legend>Drucker-Bauraum (für „zu groß“)</legend>
+        <label>Name <input id="prName" maxlength="40" required></label>
+        <div class="dims-row">
+          <label>X <input id="prX" type="number" min="1" max="10000" step="any" required></label>
+          <label>Y <input id="prY" type="number" min="1" max="10000" step="any" required></label>
+          <label>Z <input id="prZ" type="number" min="1" max="10000" step="any" required></label>
+          <span>mm</span>
+        </div>
+        <p class="hint">Ein Modell gilt als zu groß, wenn es in keiner Ausrichtung (90°-Drehungen) in diesen Raum passt.
+          Voreinstellung: Bambu Lab P1S, 256 × 256 × 256 mm.</p>
+      </fieldset>
+      <p class="hint" id="indexHint"></p>
+      <div class="picker-foot">
+        <span></span>
+        <button class="primary" type="submit">Speichern</button>
+      </div>
+    </form>
   </div>
 
   <div id="toast" class="toast hidden"></div>

@@ -14,7 +14,8 @@ import threading
 import time
 from pathlib import Path
 
-from .config import atomic_write_text, data_dir
+from .config import atomic_write_text, cache_dir, data_dir
+from .index import Index, public_fields
 
 # Endung -> (Typ, im Browser als 3D darstellbar)
 FILE_TYPES = {
@@ -87,11 +88,16 @@ def is_empty_meta(entry: dict) -> bool:
 
 
 class Library:
-    def __init__(self, root: str):
+    def __init__(self, root: str, index_path: Path = None):
         self.root = Path(root).expanduser().resolve()
         if not self.root.is_dir():
             raise NotADirectoryError(str(self.root))
         self.meta_path = self._choose_meta_path()
+        if index_path is None:
+            key = hashlib.sha1(str(self.root).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+            index_path = cache_dir() / "index" / (key + ".sqlite")
+        self.index = Index(index_path)
+        self.walk_count = 0
         self._lock = threading.RLock()
         self._files = {}  # relpath -> info dict
         self._meta = {}  # relpath -> meta dict
@@ -196,6 +202,7 @@ class Library:
             self.scanning = True
         try:
             found = {}
+            self.walk_count = 0
             for dirpath, dirnames, filenames in os.walk(self.root, onerror=lambda e: None):
                 dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
                 for name in filenames:
@@ -220,9 +227,16 @@ class Library:
                         "previewable": previewable,
                         "size": st.st_size,
                         "mtime": int(st.st_mtime),
+                        "mtime_ns": st.st_mtime_ns,
                     }
+                    self.walk_count += 1
             with self._lock:
-                self._files = found
+                self._files = found  # Liste ist sofort sichtbar, Index folgt
+            # M1: nur neue oder geänderte Dateien (Größe + Änderungszeit) auswerten
+            self.index.update(self.root, {
+                rel: {"size": f["size"], "mtime_ns": f["mtime_ns"], "ext": f["ext"]}
+                for rel, f in found.items()})
+            with self._lock:
                 self._load_meta()
                 if self._relink_moved(found):
                     self._save_meta()
@@ -243,10 +257,12 @@ class Library:
         for rel, info in found.items():
             if rel in self._meta or info["size"] not in orphans:
                 continue
-            try:
-                digest = file_hash(self.root / rel)
-            except OSError:
-                continue
+            digest = self.index.sha1(rel)
+            if not digest:
+                try:
+                    digest = file_hash(self.root / rel)
+                except OSError:
+                    continue
             for old in orphans[info["size"]]:
                 if old in self._meta and self._meta[old].get("hash") == digest:
                     self._meta[rel] = self._meta.pop(old)
@@ -258,13 +274,35 @@ class Library:
     def files(self) -> list:
         with self._lock:
             self._load_meta()
+            rows = self.index.rows()
             result = []
             for rel, info in self._files.items():
                 item = dict(info)
+                item.pop("mtime_ns", None)
                 item["meta"] = self._meta_view(rel)
+                row = rows.get(rel)
+                # Nur aktuelle Index-Einträge verwenden
+                if row and row["size"] == info["size"] and row["mtime_ns"] == info["mtime_ns"]:
+                    item["index"] = public_fields(row)
+                else:
+                    item["index"] = None
                 result.append(item)
         result.sort(key=lambda f: f["path"].lower())
         return result
+
+    def close(self) -> None:
+        self.index.close()
+
+    def progress(self) -> dict:
+        if not self.scanning:
+            return {"phase": "idle", "done": 0, "total": 0, "current": ""}
+        p = dict(self.index.progress)
+        if p["phase"] == "idle":
+            return {"phase": "walk", "done": self.walk_count, "total": 0, "current": ""}
+        return p
+
+    def index_info(self, rel: str):
+        return public_fields(self.index.row(rel))
 
     def file_info(self, rel: str):
         with self._lock:

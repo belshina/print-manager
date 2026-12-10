@@ -12,7 +12,7 @@ const state = {
   current: -1,
   thumbVersion: new Map(),
   prefs: Object.assign(
-    { kind: '', folder: '', rating: '0', printed: '', tag: '', sort: 'name', tile: 210 },
+    { kind: '', folder: '', rating: '0', printed: '', tag: '', sort: 'name', tile: 210, theme: 'auto', fit: ['', '', ''] },
     JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'),
   ),
 };
@@ -75,6 +75,24 @@ function starsEl(rating) {
   return r;
 }
 
+// ------------------------------------------------------------------ Design (Hell / Dunkel / Automatisch)
+const THEMES = {
+  auto: { next: 'light', label: 'Automatisch (wie System)',
+    icon: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/>' },
+  light: { next: 'dark', label: 'Hell',
+    icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>' },
+  dark: { next: 'auto', label: 'Dunkel',
+    icon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>' },
+};
+
+function applyTheme() {
+  const t = THEMES[state.prefs.theme] ? state.prefs.theme : 'auto';
+  if (t === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  $('#themeIco').innerHTML = THEMES[t].icon;
+  $('#themeBtn').title = `Design: ${THEMES[t].label} – klicken für ${THEMES[THEMES[t].next].label}`;
+}
+
 // ------------------------------------------------------------------ Laden
 async function loadState() {
   state.info = await api('/api/state');
@@ -88,6 +106,8 @@ async function loadState() {
   $('#libraryBtn').title = lib ? lib + '\n(klicken zum Ändern)' : 'Speicherort wählen';
   $('#libraryBtn').disabled = !state.info.local;
   $('#quitBtn').classList.toggle('hidden', !state.info.local);
+  $('#settingsBtn').classList.toggle('hidden', !state.info.local);
+  updatePrinterLabels();
   const status = $('#status');
   if (state.info.error) {
     status.textContent = state.info.error;
@@ -109,15 +129,55 @@ async function loadFiles() {
   state.scanning = data.scanning;
   fillFilters();
   render();
-  const status = $('#status');
   clearTimeout(pollTimer);
-  if (data.scanning) {
-    status.textContent = 'Ordner wird eingelesen …';
+  if (data.scanning) pollProgress();
+  else if (!state.info.error) $('#status').className = 'status hidden';
+}
+
+// M1: Fortschritt des Index-Laufs anzeigen, Liste regelmäßig auffrischen
+let lastFilesReload = 0;
+async function pollProgress() {
+  clearTimeout(pollTimer);
+  let info;
+  try { info = await api('/api/state'); } catch { pollTimer = setTimeout(pollProgress, 2000); return; }
+  state.info = { ...state.info, ...info };
+  const status = $('#status');
+  const p = info.progress || { phase: 'idle' };
+  if (info.scanning) {
     status.className = 'status';
-    pollTimer = setTimeout(loadFiles, 1000);
-  } else if (!state.info.error) {
-    status.className = 'status hidden';
+    if (p.phase === 'index' && p.total) {
+      const pct = Math.floor((p.done / p.total) * 100);
+      status.replaceChildren(
+        el('div', {}, `Index wird erstellt: ${p.done} von ${p.total} Dateien (${pct} %)`,
+          el('span', { class: 'sub' }, p.current ? ' – ' + p.current : '')),
+        el('div', { class: 'progress' }, el('div', { style: `width:${pct}%` })));
+    } else {
+      status.textContent = `Ordner wird eingelesen … ${p.done ? p.done + ' Dateien gefunden' : ''}`;
+    }
+    if (Date.now() - lastFilesReload > 4000) {
+      lastFilesReload = Date.now();
+      api('/api/files').then((d) => { state.files = d.files; state.tags = d.tags; fillFilters(); render(); }).catch(() => {});
+    }
+    pollTimer = setTimeout(pollProgress, 700);
+  } else {
+    const r = info.last_index;
+    if (r && r.errors) {
+      status.className = 'status';
+      status.textContent = `Index fertig: ${r.computed} ausgewertet, ${r.errors} Datei(en) fehlerhaft (siehe Detailansicht).`;
+    } else if (!info.error) {
+      status.className = 'status hidden';
+    }
+    await loadFilesQuiet();
   }
+}
+
+async function loadFilesQuiet() {
+  const data = await api('/api/files');
+  state.files = data.files;
+  state.tags = data.tags;
+  state.scanning = data.scanning;
+  fillFilters();
+  render();
 }
 
 function fillFilters() {
@@ -134,8 +194,40 @@ function fillFilters() {
 }
 
 // ------------------------------------------------------------------ Filtern & Sortieren
+// M2 – gleiche Logik wie print_manager/finder.py
+function searchText(f) {
+  const m = f.meta, x = f.index || {};
+  return [f.path, m.notes, m.tags.join(' '), x.title, x.designer, x.description]
+    .filter(Boolean).join(' ').toLowerCase();
+}
+
+function parseBox(vals) {
+  const nums = vals.map((v) => parseFloat(String(v).replace(',', '.')));
+  return nums.every((n) => n > 0) ? nums : null;
+}
+
+// Passt dims in box? Ausrichtung egal (90°-Drehungen): sortierte Kanten vergleichen.
+function fitsIn(dims, box) {
+  if (!dims || !box || dims.some((d) => d == null)) return false;
+  const a = [...dims].sort((x, y) => x - y), b = [...box].sort((x, y) => x - y);
+  return a.every((d, i) => d <= b[i] + 1e-6);
+}
+
+const printerBox = () => {
+  const pr = state.info?.printer;
+  return pr ? [pr.x, pr.y, pr.z] : null;
+};
+const tooBig = (f) => !!(f.index?.dims && printerBox() && !fitsIn(f.index.dims, printerBox()));
+const fmtDims = (d) => d.map(fmtMM).join(' × ') + ' mm';
+
+function updatePrinterLabels() {
+  const pr = state.info?.printer;
+  if (pr) $('#toobigOpt').textContent = 'Zu groß für ' + pr.name;
+}
+
 function applyFilters() {
   const p = state.prefs;
+  const fitBox = parseBox(p.fit || []);
   const q = $('#search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const minRating = +p.rating;
   let list = state.files.filter((f) => {
@@ -147,9 +239,11 @@ function applyFilters() {
     if (p.printed === 'yes' && !m.printed) return false;
     if (p.printed === 'no' && m.printed) return false;
     if (p.printed === 'notes' && !m.notes.trim()) return false;
+    if (p.printed === 'toobig' && !tooBig(f)) return false;
+    if (fitBox && !fitsIn(f.index?.dims, fitBox)) return false;
     if (p.tag && !m.tags.some((t) => t.toLowerCase() === p.tag.toLowerCase())) return false;
     if (q.length) {
-      const hay = (f.path + ' ' + m.notes + ' ' + m.tags.join(' ')).toLowerCase();
+      const hay = searchText(f);
       if (!q.every((w) => hay.includes(w))) return false;
     }
     return true;
@@ -203,7 +297,7 @@ function render() {
   }
 }
 
-const sig = (f) => [f.mtime, f.size, f.meta.rating, f.meta.printed, f.meta.notes.length, f.meta.tags.join(','), state.thumbVersion.get(f.path) || 0].join('|');
+const sig = (f) => [f.index ? f.index.status + (f.index.dims || []).join() : '-', state.info?.printer ? Object.values(state.info.printer).join() : '', f.mtime, f.size, f.meta.rating, f.meta.printed, f.meta.notes.length, f.meta.tags.join(','), state.thumbVersion.get(f.path) || 0].join('|');
 
 function placeholder(f, text) {
   return el('div', { class: 'ph' }, el('b', {}, f.ext.toUpperCase()), text || '');
@@ -213,12 +307,18 @@ function makeCard(f) {
   const m = f.meta;
   const thumb = el('div', { class: 'thumb' }, el('div', { class: 'spinner' }),
     el('span', { class: 'badge' }, f.ext),
-    m.printed ? el('span', { class: 'badge printed', title: 'Schon gedruckt' }, '✓ gedruckt') : null);
+    m.printed ? el('span', { class: 'badge printed', title: 'Schon gedruckt' }, '✓ gedruckt') : null,
+    tooBig(f) ? el('span', { class: 'badge toobig', title: `Passt in keiner Ausrichtung in den Bauraum des ${state.info.printer.name}` }, 'zu groß für ' + state.info.printer.name) : null,
+    f.index?.status === 'error' ? el('span', { class: 'badge broken', title: f.index.error }, '⚠ defekt') : null);
   const card = el('div', { class: 'card', tabindex: '0', title: f.path },
     thumb,
     el('div', { class: 'body' },
       el('div', { class: 'name' }, f.name),
       el('div', { class: 'dir' }, f.dir || 'Hauptordner'),
+      f.index?.title || f.index?.designer
+        ? el('div', { class: 'dir' }, [f.index.title, f.index.designer && 'von ' + f.index.designer].filter(Boolean).join(' '))
+        : null,
+      f.index?.dims ? el('div', { class: 'dims' }, fmtDims(f.index.dims)) : null,
       el('div', { class: 'row' }, starsEl(m.rating),
         el('span', { class: 'note-ico' }, (m.notes.trim() ? '📝 ' : '') + fmtSize(f.size))),
       m.tags.length ? el('div', { class: 'tags' }, m.tags.slice(0, 4).map((t) => el('span', { class: 'tag' }, t))) : null,
@@ -329,6 +429,7 @@ async function openDetail(index) {
   $('#openBtn').disabled = $('#revealBtn').disabled = !state.info.local;
   $('#savedHint').textContent = '';
   renderMeta(f);
+  state.lastDetails = {};
   renderInfo(f, null, {});
   api('/api/details?path=' + enc(f.path)).then((d) => {
     if (currentFile() === f) { state.lastDetails = d.info; renderInfo(f, viewerStats, d.info); }
@@ -387,6 +488,7 @@ async function loadViewer(f, force = false) {
     viewer.setWireframe($('#vWire').classList.contains('on'));
     showMsg('');
     viewerStats = stats;
+    window.printManager = { path: f.path, viewerStats: stats, index: f.index };
     renderInfo(f, stats, state.lastDetails || {});
     if (object.userData.isGcode) {
       $('#vTravel').classList.remove('hidden');
@@ -409,17 +511,32 @@ async function loadViewer(f, force = false) {
 }
 
 function renderInfo(f, stats, info) {
+  const x = f.index || {};
   const rows = [
     ['Format', f.ext.toUpperCase()],
     ['Größe', fmtSize(f.size)],
     ['Geändert', fmtDate(f.mtime)],
   ];
-  if (stats?.size) {
-    const s = stats.size;
-    rows.push(['Abmessungen', `${fmtMM(s.x)} × ${fmtMM(s.y)} × ${fmtMM(s.z)} mm`]);
+  if (x.status === 'error') rows.push(['⚠ Datei defekt', x.error]);
+  const viewerDims = stats?.size ? [stats.size.x, stats.size.y, stats.size.z] : null;
+  if (x.dims) {
+    rows.push(['Abmessungen', fmtDims(x.dims)]);
+    // Abweichung zwischen Index (Server) und Viewer sichtbar machen
+    if (viewerDims && viewerDims.some((v, i) => Math.abs(v - x.dims[i]) > 0.05)) {
+      rows.push(['Abmessungen (Viewer)', fmtDims(viewerDims)]);
+    }
+    const pb = printerBox();
+    if (pb) rows.push([state.info.printer.name, fitsIn(x.dims, pb) ? 'passt in den Bauraum' : '⚠ zu groß für den Bauraum']);
+  } else if (viewerDims) {
+    rows.push(['Abmessungen', fmtDims(viewerDims)]);
   }
+  if (x.volume != null) rows.push(['Volumen', (x.volume / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' cm³']);
+  if (x.area != null) rows.push(['Oberfläche', (x.area / 100).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' cm²']);
   if (stats?.layers) rows.push(['Schichten', stats.layers.toLocaleString('de-DE')]);
-  else if (stats?.triangles) rows.push(['Dreiecke', stats.triangles.toLocaleString('de-DE')]);
+  const tris = x.triangles ?? stats?.triangles;
+  if (tris && !stats?.layers) rows.push(['Dreiecke', tris.toLocaleString('de-DE')]);
+  if (x.objects > 1) rows.push(['Objekte', x.objects]);
+  if (x.description && !info?.Beschreibung) rows.push(['Beschreibung', x.description]);
   for (const [k, v] of Object.entries(info || {})) rows.push([k, v]);
   if (f.meta.updated) rows.push(['Notiz geändert', new Date(f.meta.updated).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })]);
   $('#dInfo').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, String(v))]));
@@ -558,11 +675,58 @@ function bind() {
     } catch (err) { toast(err.message, true); }
   };
 
+  applyTheme();
+  $('#themeBtn').onclick = () => {
+    const t = THEMES[state.prefs.theme] ? state.prefs.theme : 'auto';
+    state.prefs.theme = THEMES[t].next;
+    savePrefs();
+    applyTheme();
+    toast('Design: ' + THEMES[state.prefs.theme].label);
+  };
+
   $('#quitBtn').onclick = async () => {
     if (!confirm('Print Manager beenden? Die Oberfläche ist danach nicht mehr erreichbar.')) return;
     await flushNotes();
     try { await api('/api/shutdown', { method: 'POST' }); } catch (err) { toast(err.message, true); return; }
     document.body.innerHTML = '<div class="welcome"><h1>Print Manager wurde beendet</h1><p>Du kannst dieses Fenster schließen.</p></div>';
+  };
+
+  // M2: Maßfilter „passt in L × B × H“
+  const fitInputs = ['#fitL', '#fitB', '#fitH'].map((id) => $(id));
+  const syncFit = () => {
+    p.fit = fitInputs.map((i) => i.value);
+    $('#fitBox').classList.toggle('active', !!parseBox(p.fit));
+    savePrefs(); render();
+  };
+  fitInputs.forEach((inp, i) => { inp.value = (state.prefs.fit || [])[i] || ''; inp.addEventListener('input', syncFit); });
+  $('#fitBox').classList.toggle('active', !!parseBox(state.prefs.fit || []));
+  $('#fitClear').onclick = () => { fitInputs.forEach((i) => { i.value = ''; }); syncFit(); };
+  $('#fitPrinter').onclick = () => {
+    const pb = printerBox();
+    if (pb) { fitInputs.forEach((inp, i) => { inp.value = pb[i]; }); syncFit(); }
+  };
+
+  // Einstellungen
+  $('#settingsBtn').onclick = () => {
+    const pr = state.info.printer;
+    $('#prName').value = pr.name; $('#prX').value = pr.x; $('#prY').value = pr.y; $('#prZ').value = pr.z;
+    $('#indexHint').textContent = state.info.index_file
+      ? 'Index (jederzeit neu erzeugbar): ' + state.info.index_file : '';
+    $('#settings').classList.remove('hidden');
+    $('#prName').focus();
+  };
+  $('#settingsClose').onclick = () => $('#settings').classList.add('hidden');
+  $('#settingsForm').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/settings', { method: 'POST', json: { printer: {
+        name: $('#prName').value, x: $('#prX').value, y: $('#prY').value, z: $('#prZ').value } } });
+      state.info.printer = res.printer;
+      $('#settings').classList.add('hidden');
+      updatePrinterLabels();
+      render();
+      toast('Bauraum gespeichert: ' + res.printer.name);
+    } catch (err) { toast(err.message, true); }
   };
 
   let searchTimer;
@@ -644,7 +808,8 @@ function bind() {
   document.addEventListener('keydown', (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
     if (e.key === 'Escape') {
-      if (!$('#picker').classList.contains('hidden')) $('#picker').classList.add('hidden');
+      if (!$('#settings').classList.contains('hidden')) $('#settings').classList.add('hidden');
+      else if (!$('#picker').classList.contains('hidden')) $('#picker').classList.add('hidden');
       else if (!$('#detail').classList.contains('hidden')) closeDetail();
       return;
     }

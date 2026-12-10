@@ -6,4 +6,4 @@ if [ -z "$PY" ]; then
     echo "Python 3 wird benötigt (Paket 'python3' installieren)." >&2
     exit 1
 fi
-PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m print_manager "$@"
+exec "$PY" "$DIR/start_print_manager.py" "$@"

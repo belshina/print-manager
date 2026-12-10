@@ -44,6 +44,8 @@ class Config:
         "library": None,
         "recent": [],
         "auto_thumbnail_max_mb": 80,
+        # Bauraum für die Markierung „zu groß“ (Standard: Bambu Lab P1S)
+        "printer": {"name": "P1S", "x": 256, "y": 256, "z": 256},
     }
 
     def __init__(self, path: Path = None):
@@ -74,4 +76,32 @@ class Config:
         recent = [p for p in self.data.get("recent", []) if p != path]
         recent.insert(0, path)
         self.data["recent"] = recent[:10]
+        self.save()
+
+    @property
+    def printer(self) -> dict:
+        p = self.data.get("printer")
+        default = self.DEFAULTS["printer"]
+        if not isinstance(p, dict):
+            return dict(default)
+        out = dict(default)
+        out.update({k: p[k] for k in ("name", "x", "y", "z") if k in p})
+        return out
+
+    def set_printer(self, printer: dict) -> None:
+        if not isinstance(printer, dict):
+            raise ValueError("Drucker: Objekt erwartet")
+        out = self.printer
+        name = str(printer.get("name", out["name"])).strip()[:40]
+        out["name"] = name or "Drucker"
+        for axis in ("x", "y", "z"):
+            if axis in printer:
+                try:
+                    value = float(printer[axis])
+                except (TypeError, ValueError):
+                    raise ValueError("Ungültiges Maß für %s" % axis.upper())
+                if not 1 <= value <= 10000:
+                    raise ValueError("Maß %s muss zwischen 1 und 10000 mm liegen" % axis.upper())
+                out[axis] = round(value, 2)
+        self.data["printer"] = out
         self.save()
