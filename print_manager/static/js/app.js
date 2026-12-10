@@ -15,7 +15,7 @@ const state = {
   current: -1,
   thumbVersion: new Map(),
   prefs: Object.assign(
-    { kind: '', folder: '', rating: '0', printed: '', tag: '', sort: 'name', tile: 210, theme: 'auto', fit: ['', '', ''] },
+    { kind: '', folder: '', rating: '0', printed: '', result: '', material: '', tag: '', sort: 'name', tile: 210, theme: 'auto', fit: ['', '', ''] },
     JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'),
   ),
 };
@@ -204,6 +204,7 @@ const printHistory = new PrintHistory({
   currentFile: () => currentFile(),
   applyMeta: (f, meta, materials) => applyMeta(f, meta, materials),
   materials: () => state.materials,
+  local: () => !!state.info?.local,
 });
 
 function fillFilters() {
@@ -212,6 +213,10 @@ function fillFilters() {
   fSel.replaceChildren(el('option', { value: '' }, 'Alle Ordner'),
     ...folders.map((d) => el('option', { value: d }, d)));
   fSel.value = folders.includes(state.prefs.folder) ? state.prefs.folder : '';
+  const mSel = $('#materialFilter');
+  mSel.replaceChildren(el('option', { value: '' }, 'Jedes Material'),
+    ...state.materials.map((m) => el('option', { value: m }, m)));
+  mSel.value = state.materials.includes(state.prefs.material) ? state.prefs.material : '';
   const tSel = $('#tagFilter');
   tSel.replaceChildren(el('option', { value: '' }, 'Alle Tags'),
     ...state.tags.map((t) => el('option', { value: t }, '# ' + t)));
@@ -224,7 +229,7 @@ function fillFilters() {
 function searchText(f) {
   const m = f.meta, x = f.index || {};
   return [f.path, m.notes, m.tags.join(' '), x.title, x.designer, x.description,
-    ...(m.history || []).flatMap((h) => [h.material, h.notes])]
+    ...(m.prints || []).flatMap((e) => [e.material, e.note])]
     .filter(Boolean).join(' ').toLowerCase();
 }
 
@@ -252,6 +257,9 @@ function updatePrinterLabels() {
   if (pr) $('#toobigOpt').textContent = 'Zu groß für ' + pr.name;
 }
 
+// Sortierschlüssel „zuletzt gedruckt“: Datum, dann gedruckt ohne Datum, dann nie gedruckt
+const printedKey = (f) => f.meta.last_printed || (f.meta.printed ? '0' : '');
+
 function applyFilters() {
   const p = state.prefs;
   const fitBox = parseBox(p.fit || []);
@@ -269,6 +277,8 @@ function applyFilters() {
     if (p.printed === 'toobig' && !tooBig(f)) return false;
     if (fitBox && !fitsIn(f.index?.dims, fitBox)) return false;
     if (p.tag && !m.tags.some((t) => t.toLowerCase() === p.tag.toLowerCase())) return false;
+    if (p.result && lastResult(m) !== p.result) return false;
+    if (p.material && !m.prints.some((e) => e.material.toLowerCase() === p.material.toLowerCase())) return false;
     if (q.length) {
       const hay = searchText(f);
       if (!q.every((w) => hay.includes(w))) return false;
@@ -283,6 +293,7 @@ function applyFilters() {
     if (key === 'name') r = coll.compare(a.name, b.name);
     else if (key === 'path') r = coll.compare(a.path, b.path);
     else if (key === 'rating') r = a.meta.rating - b.meta.rating;
+    else if (key === 'printed') r = printedKey(a).localeCompare(printedKey(b)); // nie gedruckt ganz hinten
     else r = a[key] - b[key];
     if (desc) r = -r;
     return r || coll.compare(a.name, b.name);
@@ -325,13 +336,22 @@ function render() {
   }
 }
 
-const sig = (f) => [f.index ? f.index.status + (f.index.dims || []).join() : '-', state.info?.printer ? Object.values(state.info.printer).join() : '', f.mtime, f.size, f.meta.rating, (f.meta.history || []).map((h) => h.id + h.result + (h.date || '')).join(), f.meta.notes.length, f.meta.tags.join(','), state.thumbVersion.get(f.path) || 0].join('|');
+const sig = (f) => [f.index ? f.index.status + (f.index.dims || []).join() : '-', state.info?.printer ? Object.values(state.info.printer).join() : '', f.mtime, f.size, f.meta.rating, (f.meta.prints || []).map((e) => e.id + e.result + (e.date || '')).join(), f.meta.notes.length, f.meta.tags.join(','), state.thumbVersion.get(f.path) || 0].join('|');
+
+// M4: Ergebnis des letzten Drucks (Einträge kommen neueste zuerst)
+const lastResult = (m) => (m.prints && m.prints[0] ? m.prints[0].result : '');
 
 function printedTitle(m) {
-  const last = m.history.find((h) => h.date);
-  const failed = m.history.filter((h) => h.result === 'fehlgeschlagen').length;
-  return ['Schon gedruckt', last && 'zuletzt am ' + fmtPrintDate(last.date), failed && failed + '× fehlgeschlagen']
-    .filter(Boolean).join(', ');
+  const failed = m.prints.filter((e) => e.result === 'misslungen').length;
+  return [m.prints.length + '× gedruckt', m.last_printed && 'zuletzt am ' + fmtPrintDate(m.last_printed),
+    lastResult(m) && 'Ergebnis: ' + lastResult(m), failed && failed + '× misslungen'].filter(Boolean).join(', ');
+}
+
+function printedBadge(m) {
+  const n = m.prints.length;
+  const res = lastResult(m);
+  return el('span', { class: 'badge printed' + (res === 'misslungen' ? ' bad' : res === 'geht so' ? ' meh' : ''), title: printedTitle(m) },
+    (n > 1 ? `✓ ${n}× gedruckt` : '✓ gedruckt') + (res ? ' · ' + res : ''));
 }
 
 function placeholder(f, text) {
@@ -342,7 +362,7 @@ function makeCard(f) {
   const m = f.meta;
   const thumb = el('div', { class: 'thumb' }, el('div', { class: 'spinner' }),
     el('span', { class: 'badge' }, f.ext),
-    m.printed ? el('span', { class: 'badge printed', title: printedTitle(m) }, m.history.length > 1 ? `✓ ${m.history.length}× gedruckt` : '✓ gedruckt') : null,
+    m.printed ? printedBadge(m) : null,
     tooBig(f) ? el('span', { class: 'badge toobig', title: `Passt in keiner Ausrichtung in den Bauraum des ${state.info.printer.name}` }, 'zu groß für ' + state.info.printer.name) : null,
     f.index?.status === 'error' ? el('span', { class: 'badge broken', title: f.index.error }, '⚠ defekt') : null);
   const card = el('div', { class: 'card', tabindex: '0', title: f.path },
@@ -621,7 +641,7 @@ async function saveMeta(f, changes) {
 // Neue Metadaten einer Datei übernehmen: Detailansicht und Kachel auffrischen
 function applyMeta(f, meta, materials) {
   f.meta = meta;
-  if (materials) state.materials = materials;
+  if (materials) { state.materials = materials; fillFilters(); }
   if (currentFile() === f) renderMeta(f);
   const card = cards.get(f.path);
   if (card) {
@@ -756,9 +776,6 @@ function bind() {
   $('#settingsBtn').onclick = () => {
     const pr = state.info.printer;
     $('#prName').value = pr.name; $('#prX').value = pr.x; $('#prY').value = pr.y; $('#prZ').value = pr.z;
-    $('#lanHint').textContent = state.info.lan_url
-      ? 'Vom Handy (gleiches WLAN): ' + state.info.lan_url + ' – dort lassen sich Drucke mit Foto eintragen.'
-      : 'Fürs Handy: Print Manager mit --host 0.0.0.0 starten (siehe README).';
     $('#indexHint').textContent = state.info.index_file
       ? 'Index (jederzeit neu erzeugbar): ' + state.info.index_file : '';
     $('#settings').classList.remove('hidden');
@@ -792,7 +809,7 @@ function bind() {
       savePrefs(); render();
     };
   });
-  for (const [id, key] of [['#folderFilter', 'folder'], ['#ratingFilter', 'rating'], ['#printedFilter', 'printed'], ['#tagFilter', 'tag'], ['#sortBy', 'sort']]) {
+  for (const [id, key] of [['#folderFilter', 'folder'], ['#ratingFilter', 'rating'], ['#printedFilter', 'printed'], ['#tagFilter', 'tag'], ['#resultFilter', 'result'], ['#materialFilter', 'material'], ['#sortBy', 'sort']]) {
     const sel = $(id);
     sel.value = p[key];
     sel.onchange = () => { p[key] = sel.value; savePrefs(); render(); };
@@ -867,6 +884,11 @@ function bind() {
       return;
     }
     if (typing) return;
+    if (printHistory.photoOpen) {
+      if (e.key === 'ArrowLeft') printHistory.stepPhoto(-1);
+      else if (e.key === 'ArrowRight') printHistory.stepPhoto(1);
+      return;
+    }
     if (!$('#detail').classList.contains('hidden')) {
       if (e.key === 'ArrowLeft') openDetail(state.current - 1);
       else if (e.key === 'ArrowRight') openDetail(state.current + 1);

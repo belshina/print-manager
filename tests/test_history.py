@@ -1,4 +1,4 @@
-"""Tests für M4 (Druckhistorie mit Foto)."""
+"""Tests für M4 (Druckhistorie mit Foto), entlang der Abnahme in PLAN.md."""
 
 import json
 import os
@@ -14,17 +14,16 @@ from unittest import mock
 
 from tests.test_duplicates import bracket
 from tests.test_index import write_binary_stl
+from tests.test_print_manager import png
 
 from print_manager.config import Config
 from print_manager.finder import filter_files
-from print_manager.history import HistoryError
+from print_manager.history import MAX_PHOTO, HistoryError
 from print_manager.library import Library
 from print_manager.server import AppState, create_server
 
 # Eigener Ordner: test_duplicates räumt den gemeinsamen aus test_index am Modulende weg
 TMP = tempfile.mkdtemp(prefix="pm-history-test-")
-for var, sub in (("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_DATA_HOME", "data")):
-    os.environ[var] = os.path.join(TMP, sub)
 
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + b"\x00" * 64 + b"\xff\xd9"
 JPEG2 = b"\xff\xd8\xff\xe1" + b"\x01" * 64 + b"\xff\xd9"
@@ -35,73 +34,95 @@ class Base(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(dir=TMP))
         write_binary_stl(self.root / "halter.stl", *bracket())
         write_binary_stl(self.root / "anderes.stl", *bracket(hole=9))
-        self.lib = Library(str(self.root))
+        self.lib = Library(str(self.root), index_path=Path(tempfile.mkdtemp(dir=TMP)) / "i.sqlite")
         self.addCleanup(lambda: self.lib.close())
         self.lib.scan()
 
-    def stored(self):
-        return json.loads((self.root / ".print-manager" / "library.json").read_text())["files"]
+    @property
+    def meta_dir(self):
+        return self.root / ".print-manager"
 
-    def photos(self):
-        folder = self.root / ".print-manager" / "fotos"
+    def stored(self):
+        return json.loads((self.meta_dir / "library.json").read_text())
+
+    def listing(self, folder):
+        folder = self.meta_dir / folder
         return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+
+    def photo_of(self, meta, entry_id):
+        return [e for e in meta["prints"] if e["id"] == entry_id][0]["photos"]
 
 
 class LegacyTests(Base):
-    def write_legacy(self, entry):
-        (self.root / ".print-manager" / "library.json").write_text(json.dumps(
-            {"version": 1, "files": {"halter.stl": entry}}))
+    OLD = {"version": 1, "root": "/irgendwo", "files": {
+        "halter.stl": {"printed": True, "notes": "alt", "rating": 4, "tags": ["PLA"], "hash": "x", "size": 1},
+        "anderes.stl": {"notes": "nur Notiz"}}}
+
+    def setUp(self):
+        super().setUp()
+        self.raw = json.dumps(self.OLD, indent=1)
+        (self.meta_dir / "library.json").write_text(self.raw)
 
     def test_old_checkbox_becomes_entry_without_date(self):
-        self.write_legacy({"printed": True, "notes": "alt"})
         meta = self.lib.get_meta("halter.stl")
         self.assertTrue(meta["printed"])
-        entry, = meta["history"]
-        self.assertEqual((entry["id"], entry["date"], entry["material"], entry["photo"]), ("alt", None, "", None))
-        # auch in der Dateiliste, ohne dass library.json schon umgeschrieben wurde
-        item, = [f for f in self.lib.files() if f["path"] == "halter.stl"]
-        self.assertEqual(item["meta"]["history"], meta["history"])
-        self.assertNotIn("history", self.stored()["halter.stl"])
+        entry, = meta["prints"]
+        self.assertEqual((entry["id"], entry["date"], entry["material"], entry["photos"]), ("alt", None, "", []))
+        self.assertEqual((meta["notes"], meta["rating"], meta["tags"]), ("alt", 4, ["PLA"]))
+        self.assertEqual(self.lib.get_meta("anderes.stl")["prints"], [])
+        # Lesen schreibt nichts
+        self.assertEqual((self.meta_dir / "library.json").read_text(), self.raw)
 
-    def test_legacy_entry_can_be_edited_and_is_kept_for_old_versions(self):
-        self.write_legacy({"printed": True})
+    def test_backup_before_first_write_in_new_format(self):
         self.lib.update_print("halter.stl", "alt", {"material": "PLA"})
-        stored = self.stored()["halter.stl"]
-        self.assertEqual(stored["history"][0]["material"], "PLA")
-        self.assertTrue(stored["printed"])  # ältere Versionen sehen weiter „schon gedruckt“
+        backup = self.meta_dir / "library.vor-druckhistorie.json"
+        self.assertEqual(backup.read_text(), self.raw)
+        stored = self.stored()
+        self.assertEqual(stored["version"], 2)
+        self.assertEqual(stored["files"]["halter.stl"]["prints"][0]["material"], "PLA")
+        self.assertTrue(stored["files"]["halter.stl"]["printed"])  # für ältere Versionen
+        self.assertEqual(stored["files"]["anderes.stl"], self.OLD["files"]["anderes.stl"])
+        # nur einmal: spätere Schreibvorgänge lassen die Sicherung in Ruhe
+        self.lib.add_print("anderes.stl", {"date": "2026-12-01"})
+        self.assertEqual(backup.read_text(), self.raw)
+
+    def test_no_write_if_backup_fails(self):
+        with mock.patch("print_manager.library.shutil.copy2", side_effect=OSError("voll")):
+            with self.assertRaises(OSError):
+                self.lib.add_print("halter.stl", {"date": "2026-12-01"})
+        self.assertEqual((self.meta_dir / "library.json").read_text(), self.raw)
 
     def test_first_real_entry_replaces_plain_checkbox(self):
-        self.write_legacy({"printed": True})
         meta, entry_id = self.lib.add_print("halter.stl", {"date": "2026-12-01", "material": "PETG"})
-        self.assertEqual([h["id"] for h in meta["history"]], [entry_id])
+        self.assertEqual([e["id"] for e in meta["prints"]], [entry_id])
 
     def test_printed_flag_via_api_still_works(self):
-        meta = self.lib.update_meta("halter.stl", {"printed": True})
-        self.assertEqual([h["date"] for h in meta["history"]], [None])
-        _, entry_id = self.lib.add_print("anderes.stl", {"date": "2026-11-02"})
-        self.lib.update_meta("anderes.stl", {"printed": True})  # vorhandene Drucke bleiben unverändert
-        self.assertEqual([h["id"] for h in self.lib.get_meta("anderes.stl")["history"]], [entry_id])
-        meta = self.lib.update_meta("halter.stl", {"printed": False})
-        self.assertEqual((meta["printed"], meta["history"]), (False, []))
-        self.assertNotIn("halter.stl", self.stored())
-        # Haken weg entfernt keine Einträge mit Angaben
-        self.assertTrue(self.lib.update_meta("anderes.stl", {"printed": False})["printed"])
+        meta = self.lib.update_meta("anderes.stl", {"printed": True})
+        self.assertEqual([e["date"] for e in meta["prints"]], [None])
+        meta = self.lib.update_meta("anderes.stl", {"printed": False})
+        self.assertEqual((meta["printed"], meta["prints"]), (False, []))
+        _, entry_id = self.lib.add_print("halter.stl", {"date": "2026-11-02"})
+        self.assertTrue(self.lib.update_meta("halter.stl", {"printed": False})["printed"])  # Einträge bleiben
+        # Druckeinträge lassen sich nicht über /api/meta überschreiben
+        meta = self.lib.update_meta("halter.stl", {"prints": [], "notes": "neu"})
+        self.assertEqual([e["id"] for e in meta["prints"]], [entry_id])
 
 
 class EntryTests(Base):
     def test_several_entries_newest_first(self):
-        self.lib.add_print("halter.stl", {"date": "2026-10-01", "material": "PLA", "result": "fehlgeschlagen"})
-        self.lib.add_print("halter.stl", {"date": None, "notes": "irgendwann"})
+        self.lib.add_print("halter.stl", {"date": "2026-10-01", "material": "PLA", "result": "misslungen"})
+        self.lib.add_print("halter.stl", {"date": None, "note": "irgendwann"})
         meta, last = self.lib.add_print("halter.stl", {"date": "2026-12-05", "material": " PETG  schwarz ",
-                                                       "result": "gelungen", "notes": "0,2 mm"})
-        self.assertEqual([h["date"] for h in meta["history"]], ["2026-12-05", "2026-10-01", None])
-        self.assertEqual(meta["history"][0]["material"], "PETG schwarz")
+                                                       "result": "gut", "note": "0,2 mm"})
+        self.assertEqual([e["date"] for e in meta["prints"]], ["2026-12-05", "2026-10-01", None])
+        self.assertEqual((meta["prints"][0]["material"], meta["last_printed"]), ("PETG schwarz", "2026-12-05"))
         self.assertTrue(meta["printed"])
         self.assertEqual(self.lib.materials(), ["PETG schwarz", "PLA"])
 
-        meta = self.lib.update_print("halter.stl", last, {"result": "maengel", "date": ""})
-        entry = [h for h in meta["history"] if h["id"] == last][0]
-        self.assertEqual((entry["result"], entry["date"], entry["notes"]), ("maengel", None, "0,2 mm"))
+        meta = self.lib.update_print("halter.stl", last, {"result": "geht so", "date": ""})
+        entry = [e for e in meta["prints"] if e["id"] == last][0]
+        self.assertEqual((entry["result"], entry["date"], entry["note"]), ("geht so", None, "0,2 mm"))
+        self.assertEqual(meta["last_printed"], "2026-10-01")
 
     def test_invalid_input_is_rejected_without_change(self):
         _, entry_id = self.lib.add_print("halter.stl", {"date": "2026-12-01"})
@@ -118,87 +139,87 @@ class EntryTests(Base):
     def test_delete_last_entry(self):
         _, entry_id = self.lib.add_print("halter.stl", {"date": "2026-12-01"})
         meta = self.lib.delete_print("halter.stl", entry_id)
-        self.assertEqual((meta["printed"], meta["history"]), (False, []))
-        self.assertNotIn("halter.stl", self.stored())
+        self.assertEqual((meta["printed"], meta["prints"]), (False, []))
+        self.assertNotIn("halter.stl", self.stored()["files"])
 
     def test_search_finds_material_and_print_notes(self):
-        self.lib.add_print("halter.stl", {"material": "PETG", "notes": "Brim nötig"})
+        self.lib.add_print("halter.stl", {"material": "PETG", "note": "Brim nötig"})
         found = lambda q: [f["path"] for f in filter_files(self.lib.files(), q)]
         self.assertEqual(found("petg"), ["halter.stl"])
         self.assertEqual(found("brim"), ["halter.stl"])
 
-
-class PhotoTests(Base):
-    def test_photo_lives_next_to_library_json(self):
-        _, entry_id = self.lib.add_print("halter.stl", {"date": "2026-12-01"})
-        meta = self.lib.set_print_photo("halter.stl", entry_id, JPEG)
-        name = meta["history"][0]["photo"]
-        self.assertRegex(name, r"^[0-9a-f]{16}\.jpg$")
-        self.assertEqual((self.root / ".print-manager" / "fotos" / name).read_bytes(), JPEG)
-
-        # Ersetzen löscht das alte Foto, Entfernen das neue
-        meta = self.lib.set_print_photo("halter.stl", entry_id, JPEG2)
-        new = meta["history"][0]["photo"]
-        self.assertEqual(self.photos(), [new])
-        meta = self.lib.set_print_photo("halter.stl", entry_id, None)
-        self.assertIsNone(meta["history"][0]["photo"])
-        self.assertEqual(self.photos(), [])
-
-    def test_deleting_entry_deletes_its_photo_only(self):
-        _, a = self.lib.add_print("halter.stl", {"date": "2026-12-01"})
-        _, b = self.lib.add_print("halter.stl", {"date": "2026-12-02"})
-        self.lib.set_print_photo("halter.stl", a, JPEG)
-        keep = self.lib.set_print_photo("halter.stl", b, JPEG2)
-        keep = [h["photo"] for h in keep["history"] if h["id"] == b][0]
-        self.lib.delete_print("halter.stl", a)
-        self.assertEqual(self.photos(), [keep])
-
-    def test_bad_photo_is_rejected_and_nothing_stored(self):
-        _, entry_id = self.lib.add_print("halter.stl", {})
-        for data in (b"GIF89a....", b"<svg/>", b""):
-            with self.assertRaises(HistoryError):
-                self.lib.set_print_photo("halter.stl", entry_id, data)
-        with self.assertRaises(HistoryError):
-            self.lib.set_print_photo("halter.stl", "0123456789ab", JPEG)  # unbekannter Eintrag
-        self.assertEqual(self.photos(), [])
-        with self.assertRaises(HistoryError):
-            self.lib.photos.path("../library.json")
-
-    def test_history_and_photo_follow_moved_file(self):
+    def test_renamed_file_keeps_history_and_photos(self):
         _, entry_id = self.lib.add_print("halter.stl", {"date": "2026-12-01", "material": "PLA"})
-        name = self.lib.set_print_photo("halter.stl", entry_id, JPEG)["history"][0]["photo"]
+        name, = self.photo_of(self.lib.add_print_photo("halter.stl", entry_id, JPEG), entry_id)
         (self.root / "fertig").mkdir()
         os.replace(self.root / "halter.stl", self.root / "fertig" / "wandhalter.stl")
         self.lib.scan()
         meta = self.lib.get_meta("fertig/wandhalter.stl")
-        self.assertEqual([(h["material"], h["photo"]) for h in meta["history"]], [("PLA", name)])
+        self.assertEqual([(e["material"], e["photos"]) for e in meta["prints"]], [("PLA", [name])])
         self.assertTrue(self.lib.photos.path(name).is_file())
 
-    def test_duplicates_merge_histories_and_restore(self):
+
+class PhotoTests(Base):
+    def test_add_remove_and_delete_move_photos_to_trash(self):
+        _, a = self.lib.add_print("halter.stl", {"date": "2026-12-01"})
+        self.lib.add_print_photo("halter.stl", a, JPEG)
+        meta = self.lib.add_print_photo("halter.stl", a, png())
+        first, second = self.photo_of(meta, a)
+        self.assertRegex(first, r"^[0-9a-f]{16}\.jpg$")
+        self.assertRegex(second, r"^[0-9a-f]{16}\.png$")
+        self.assertEqual((self.meta_dir / "fotos" / first).read_bytes(), JPEG)
+
+        meta = self.lib.remove_print_photo("halter.stl", a, first)
+        self.assertEqual(self.photo_of(meta, a), [second])
+        self.assertEqual(self.listing("fotos"), [second])
+        self.assertEqual(self.listing("papierkorb/fotos"), [first])
+        self.assertEqual((self.meta_dir / "papierkorb" / "fotos" / first).read_bytes(), JPEG)
+
+        self.lib.delete_print("halter.stl", a)
+        self.assertEqual(self.listing("fotos"), [])
+        self.assertEqual(self.listing("papierkorb/fotos"), sorted([first, second]))
+        self.assertEqual(self.lib.trash.entries(), [])  # stört den Dubletten-Papierkorb nicht
+
+    def test_bad_or_too_big_photo_is_rejected_and_nothing_stored(self):
+        _, entry_id = self.lib.add_print("halter.stl", {})
+        for data in (b"GIF89a....", b"<svg/>", b"", b"\xff\xd8\xff" + b"\0" * MAX_PHOTO):
+            with self.assertRaises(HistoryError):
+                self.lib.add_print_photo("halter.stl", entry_id, data)
+        with self.assertRaises(HistoryError):
+            self.lib.add_print_photo("halter.stl", "0123456789ab", JPEG)  # unbekannter Eintrag
+        with self.assertRaises(HistoryError):
+            self.lib.remove_print_photo("halter.stl", entry_id, "0123456789abcdef.jpg")
+        self.assertEqual(self.listing("fotos"), [])
+        for bad in ("../library.json", "x.jpg", "0123456789abcdef.svg"):
+            with self.assertRaises(HistoryError):
+                self.lib.photos.path(bad)
+
+    def test_duplicates_merge_prints_and_restore_everything(self):
         write_binary_stl(self.root / "kopie.stl", *bracket())
         self.lib.scan()
         _, a = self.lib.add_print("halter.stl", {"date": "2026-11-01", "material": "PLA"})
-        _, b = self.lib.add_print("kopie.stl", {"date": "2026-12-01", "material": "PETG"})
-        photo = self.lib.set_print_photo("kopie.stl", b, JPEG)["history"][0]["photo"]
-        before = self.lib.get_meta("halter.stl")
+        _, b = self.lib.add_print("kopie.stl", {"date": "2026-12-01", "material": "PETG", "result": "gut"})
+        photo, = self.photo_of(self.lib.add_print_photo("kopie.stl", b, JPEG), b)
+        before = {rel: self.lib.get_meta(rel) for rel in ("halter.stl", "kopie.stl")}
         res = self.lib.discard_duplicates("halter.stl", ["kopie.stl"])
         merged = self.lib.get_meta("halter.stl")
-        self.assertEqual([(h["id"], h["photo"]) for h in merged["history"]], [(b, photo), (a, None)])
-        self.assertEqual(self.photos(), [photo])
+        self.assertEqual([(e["id"], e["photos"]) for e in merged["prints"]], [(b, [photo]), (a, [])])
+        self.assertEqual(self.listing("fotos"), [photo])
         self.lib.restore_trash(res["id"])
         self.lib.scan()
-        self.assertEqual(self.lib.get_meta("halter.stl"), before)
-        self.assertEqual([h["photo"] for h in self.lib.get_meta("kopie.stl")["history"]], [photo])
+        self.assertEqual({rel: self.lib.get_meta(rel) for rel in before}, before)
+        self.assertEqual(self.listing("fotos"), [photo])
 
     def test_read_only_library_keeps_photos_beside_fallback_file(self):
         with mock.patch("print_manager.library.os.access", return_value=False):
-            lib = Library(str(self.root))
+            lib = Library(str(self.root), index_path=Path(tempfile.mkdtemp(dir=TMP)) / "i.sqlite")
         self.addCleanup(lib.close)
         self.assertEqual(lib.photos.dir, lib.meta_path.with_name(lib.meta_path.stem + "-fotos"))
         self.assertNotIn(self.root, lib.photos.dir.parents)
+        self.assertNotIn(self.root, lib.photos.trash.parents)
 
 
-class HistoryApiTests(unittest.TestCase):
+class PrintsApiTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(dir=TMP))
         write_binary_stl(self.root / "a.stl", *bracket())
@@ -228,41 +249,45 @@ class HistoryApiTests(unittest.TestCase):
             return e.code, (e.read() if raw else json.load(e))
 
     def test_flow(self):
-        status, res = self.req("/api/history?path=a.stl", {"date": "2026-12-10", "material": "PETG",
-                                                            "result": "gelungen", "notes": "gut"})
+        status, res = self.req("/api/prints?path=a.stl", {"date": "2026-12-10", "material": "PETG",
+                                                          "result": "gut", "note": "gut"})
         self.assertEqual(status, 200)
         entry_id = res["id"]
         self.assertEqual((res["meta"]["printed"], res["materials"]), (True, ["PETG"]))
-        self.assertEqual(self.req("/api/history?path=a.stl", {"date": "morgen"})[0], 400)
-        self.assertEqual(self.req("/api/history?path=../x.stl", {})[0], 403)
-        self.assertEqual(self.req("/api/history?path=a.stl", {}, header="")[0], 403)
+        self.assertEqual(self.req("/api/prints?path=a.stl", {"date": "morgen"})[0], 400)
+        self.assertEqual(self.req("/api/prints?path=../x.stl", {})[0], 403)
+        self.assertEqual(self.req("/api/prints?path=a.stl", {}, header="")[0], 403)
 
-        status, res = self.req("/api/history/photo?path=a.stl&id=" + entry_id, JPEG)
+        status, res = self.req("/api/prints/photo?path=a.stl&id=" + entry_id, JPEG)
         self.assertEqual(status, 200)
-        name = res["meta"]["history"][0]["photo"]
+        name, = res["meta"]["prints"][0]["photos"]
         status, body = self.req("/api/photo?name=" + name, raw=True)
         self.assertEqual((status, body), (200, JPEG))
         self.assertEqual(self.req("/api/photo?name=../library.json", raw=True)[0], 404)
-        self.assertEqual(self.req("/api/history/photo?path=a.stl&id=" + entry_id, b"GIF89a")[0], 400)
+        self.assertEqual(self.req("/api/prints/photo?path=a.stl&id=" + entry_id, b"GIF89a")[0], 400)
 
         files = {f["path"]: f for f in self.req("/api/files")[1]["files"]}
-        self.assertEqual(files["a.stl"]["meta"]["history"][0]["photo"], name)
+        self.assertEqual(files["a.stl"]["meta"]["prints"][0]["photos"], [name])
         self.assertEqual(self.req("/api/files?q=petg")[1]["files"][0]["path"], "a.stl")
 
-        status, res = self.req("/api/history?path=a.stl", {"id": entry_id, "result": "maengel"})
-        self.assertEqual(res["meta"]["history"][0]["result"], "maengel")
-        status, res = self.req("/api/history?path=a.stl", {"id": entry_id, "delete": True})
-        self.assertEqual((status, res["meta"]["history"]), (200, []))
-        self.assertEqual(self.req("/api/photo?name=" + name, raw=True)[0], 404)
+        status, res = self.req("/api/prints?path=a.stl", {"id": entry_id, "result": "geht so"})
+        self.assertEqual(res["meta"]["prints"][0]["result"], "geht so")
+        status, res = self.req("/api/prints/photo?path=a.stl&id=%s&remove=%s" % (entry_id, name), b"")
+        self.assertEqual((status, res["meta"]["prints"][0]["photos"]), (200, []))
+        self.assertEqual(self.req("/api/photo?name=" + name, raw=True)[0], 404)  # liegt im Papierkorb
+        status, res = self.req("/api/prints?path=a.stl", {"id": entry_id, "delete": True})
+        self.assertEqual((status, res["meta"]["prints"]), (200, []))
 
-    def test_phone_in_home_network_may_add_prints_but_not_move_files(self):
+    def test_from_home_network_only_text_no_photos(self):
+        _, res = self.req("/api/prints?path=a.stl", {"date": "2026-12-09"})
         with mock.patch("print_manager.server.ipaddress.ip_address") as ip:
             ip.return_value.is_loopback = False
-            status, res = self.req("/api/history?path=a.stl", {"date": "2026-12-10"})
-            self.assertEqual(status, 200)
-            self.assertEqual(self.req("/api/history/photo?path=a.stl&id=" + res["id"], JPEG)[0], 200)
+            status, res2 = self.req("/api/prints?path=a.stl", {"date": "2026-12-10"})
+            self.assertEqual(status, 200)  # Text wie Notizen und Tags
+            self.assertEqual(self.req("/api/prints/photo?path=a.stl&id=" + res2["id"], JPEG)[0], 403)
+            self.assertEqual(self.req("/api/prints?path=a.stl", {"id": res["id"], "delete": True})[0], 403)
             self.assertEqual(self.req("/api/duplicates/discard", {"keep": "a.stl", "remove": ["b.stl"]})[0], 403)
-            self.assertFalse(self.req("/api/state")[1]["local"])
+        self.assertEqual(len(self.state.library.get_meta("a.stl")["prints"]), 2)
 
 
 def tearDownModule():

@@ -6,7 +6,6 @@ import json
 import mimetypes
 import os
 import shutil
-import socket
 import subprocess
 import threading
 import urllib.parse
@@ -137,19 +136,6 @@ def open_with_system(path: Path, reveal: bool = False):
     return None
 
 
-def lan_url(port: int):
-    """Adresse, unter der z. B. das Handy den Print Manager im Heimnetz erreicht."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("192.0.2.1", 9))  # sendet nichts, wählt nur die Netzwerkkarte
-            ip = s.getsockname()[0]
-    except OSError:
-        return None
-    if ip.startswith("127."):
-        return None
-    return "http://%s:%d/" % (ip, port)
-
-
 def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
     class Handler(BaseHTTPRequestHandler):
         server_version = "PrintManager/" + __version__
@@ -277,8 +263,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/duplicates/discard": self.api_duplicates_discard,
                 "/api/trash/restore": self.api_trash_restore,
                 "/api/trash/reveal": self.api_trash_reveal,
-                "/api/history": self.api_history,
-                "/api/history/photo": self.api_history_photo,
+                "/api/prints": self.api_prints,
+                "/api/prints/photo": self.api_prints_photo,
             }.get(route)
             try:
                 if handler:
@@ -319,7 +305,6 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "last_index": lib.index.last_run if lib else None,
                 "index_file": str(lib.index.db_path) if lib else None,
                 "printer": state.config.printer,
-                "lan_url": lan_url(self.server.server_address[1]) if lan_mode else None,
             })
 
         def api_files(self):
@@ -507,8 +492,9 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             self._json({"ok": True})
 
         # ---------------------------------------------------------- Druckhistorie (M4)
-        # Bewusst auch aus dem Heimnetz erlaubt (Foto-Upload vom Handy), wie Notizen und Tags.
-        def api_history(self):
+        # Text der Einträge wie Notizen; Fotos hochladen oder wegräumen bewegt Dateien und ist
+        # deshalb nur am Rechner selbst möglich (Hochladen vom Handy ist zurückgestellt, PLAN.md).
+        def api_prints(self):
             lib = self._library()
             if lib is None:
                 return
@@ -521,6 +507,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 if not entry_id:
                     meta, entry_id = lib.add_print(rel, data)
                 elif data.pop("delete", False):
+                    if not self._client_is_local():
+                        return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
                     meta = lib.delete_print(rel, entry_id)
                 else:
                     meta = lib.update_print(rel, entry_id, data)
@@ -528,7 +516,9 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Speichern nicht möglich: %s" % exc)
             self._json({"meta": meta, "id": entry_id, "materials": lib.materials()})
 
-        def api_history_photo(self):
+        def api_prints_photo(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
             lib = self._library()
             if lib is None:
                 return
@@ -536,11 +526,17 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             if full is None:
                 return
             entry_id = self._param("id", "")
-            data = None if self._param("remove") else self._read_body(MAX_PHOTO)
-            if data is not None and not data:
-                raise HistoryError("Kein Foto empfangen")
             try:
-                meta = lib.set_print_photo(rel, entry_id, data)
+                remove = self._param("remove")
+                if remove:
+                    meta = lib.remove_print_photo(rel, entry_id, remove)
+                else:
+                    if int(self.headers.get("Content-Length") or 0) > MAX_PHOTO:
+                        raise HistoryError("Foto ist zu groß (höchstens %d MB)" % (MAX_PHOTO // (1024 * 1024)))
+                    data = self._read_body(MAX_PHOTO)
+                    if not data:
+                        raise HistoryError("Kein Foto empfangen")
+                    meta = lib.add_print_photo(rel, entry_id, data)
             except OSError as exc:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Foto nicht gespeichert: %s" % exc)
             self._json({"meta": meta})

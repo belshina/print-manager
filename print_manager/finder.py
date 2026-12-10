@@ -42,8 +42,8 @@ def search_text(item):
     idx = item.get("index") or {}
     parts = [item.get("path", ""), meta.get("notes", ""), " ".join(meta.get("tags", [])),
              idx.get("title", ""), idx.get("designer", ""), idx.get("description", "")]
-    for h in meta.get("history") or []:  # M4: Material und Notizen der Drucke
-        parts += [h.get("material", ""), h.get("notes", "")]
+    for e in meta.get("prints") or []:  # M4: Material und Notizen der Druckeinträge
+        parts += [e.get("material", ""), e.get("note", "")]
     return " ".join(p for p in parts if p).lower()
 
 

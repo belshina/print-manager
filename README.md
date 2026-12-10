@@ -17,13 +17,14 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
 - **Druckinfos** aus G-Code: Slicer, Druckzeit, Filamentmenge, Material, Schichthöhe, Temperaturen …
 - **Bewertung** (1–5 Sterne), **Notizen** und **Tags** pro Datei.
 - **Druckhistorie mit Foto**: beliebig viele Drucke je Modell mit Datum, Material, Ergebnis
-  (gelungen, mit Mängeln, fehlgeschlagen), Notiz und Foto – auch direkt vom Handy aus.
+  (gut, geht so, misslungen), Notiz und Fotos.
 - **Index**: Beim Einlesen wird jede Datei einmal ausgewertet – Maße, Volumen, Oberfläche,
   Dreiecks- und Objektzahl, SHA-1 sowie Titel/Designer/Beschreibung aus 3MF. Danach werden nur
   neue oder geänderte Dateien (Größe oder Änderungszeit) neu berechnet. Fortschritt wird angezeigt;
   defekte Dateien werden mit „⚠ defekt“ und Grund markiert, ohne den Lauf abzubrechen.
 - **Suchen & Filtern** nach Name, Ordner, Notiztext, Tags, 3MF-Titel, -Designer und
-  -Beschreibung sowie Material und Notizen der Druckhistorie, nach Typ, Bewertung und Druckstatus; Sortierung nach Name, Datum, Größe oder Bewertung.
+  -Beschreibung sowie Material und Notizen der Druckhistorie, nach Typ, Bewertung, Druckstatus,
+  Ergebnis des letzten Drucks und Material; Sortierung nach Name, Datum, Größe, Bewertung oder „zuletzt gedruckt“.
 - **Maßfilter „Passt in L × B × H“**: zeigt nur Modelle, die in den angegebenen Raum passen.
   Die Ausrichtung ist egal (Drehungen um 90° werden berücksichtigt, schräges Hineinlegen nicht).
   „Drucker“ trägt den Bauraum des eigenen Druckers ein.
@@ -84,19 +85,20 @@ Notizen werden beim Tippen automatisch gespeichert. Mit „📷 Als Vorschau“ 
 
 ### Druckhistorie
 
-In der Detailansicht trägt **+ Druck eintragen** einen Druck ein: Datum (vorbelegt mit heute),
-Material, Ergebnis, Notiz und optional ein Foto. Ein Klick auf das Vorschaubild zeigt das Foto groß,
-✎ bearbeitet einen Eintrag (Foto ersetzen oder entfernen), 🗑 löscht ihn samt Foto.
-Die Kachel zeigt „✓ gedruckt“ bzw. „✓ 3× gedruckt“, der Filter „Schon gedruckt“ richtet sich danach.
+In der Detailansicht trägt **+ Druck eintragen** einen Druck ein: Datum (vorbelegt mit heute,
+leer lassen für „unbekannt“), Material, Ergebnis, Notiz und beliebig viele Fotos. Fotos kommen über
+„📷 Fotos wählen“ oder per Hineinziehen ins Formular bzw. direkt auf einen Eintrag. Sie werden vor dem
+Hochladen auf höchstens 1600 Pixel verkleinert und als JPEG gespeichert; dabei fallen auch Bild-Metadaten
+wie der Aufnahmeort weg. Ein Klick auf ein Foto zeigt es groß (← / → blättert). ✎ bearbeitet einen
+Eintrag, auch Fotos entfernen, 🗑 löscht ihn. Entfernte Fotos landen im Papierkorb, nicht im Nichts.
 
-Das frühere Häkchen „schon gedruckt“ erscheint als Eintrag **ohne Datum** und lässt sich ergänzen.
-Der erste neue Eintrag ersetzt ihn, sofern er noch keine Angaben hat.
+Die Kachel zeigt Anzahl und letztes Ergebnis („✓ 3× gedruckt · gut“). Das frühere Häkchen
+„schon gedruckt“ erscheint als Eintrag **ohne Datum**; der erste neue Eintrag ersetzt es, solange es
+keine Angaben hat. Vor dem ersten Speichern im neuen Format legt der Print Manager einmalig eine
+Sicherung an: `.print-manager/library.vor-druckhistorie.json`.
 
-**Vom Handy:** Print Manager mit `--host 0.0.0.0` starten (siehe Startoptionen) und auf dem Handy
-im selben WLAN die Adresse öffnen, die unter ⚙ angezeigt wird (z. B. `http://192.168.1.20:8765/`).
-„📷 Foto wählen“ bietet dort Kamera oder Galerie an. Fotos werden vor dem Hochladen auf
-höchstens 2048 Pixel verkleinert; dabei fallen auch die Bild-Metadaten wie der Aufnahmeort weg.
-Vom Handy aus lassen sich Drucke, Notizen und Tags bearbeiten, aber keine Dateien verschieben.
+Fotos hochladen und entfernen geht nur am Rechner selbst. Hochladen direkt vom Handy ist
+zurückgestellt, bis es einen Zugriffsschutz gibt (siehe `PLAN.md`).
 
 ### Dubletten aufräumen
 
@@ -137,7 +139,7 @@ print-manager [ORDNER] [--port 8765] [--no-browser] [--app] [--host 127.0.0.1]
 | Was | Wo |
 |---|---|
 | Notizen, Bewertungen, Tags, Druckhistorie | im Speicherort selbst: `<Ordner>/.print-manager/library.json` |
-| Fotos der Druckhistorie | `<Ordner>/.print-manager/fotos/` |
+| Fotos der Druckhistorie | `<Ordner>/.print-manager/fotos/`, entfernte in `papierkorb/fotos/` |
 | Ausgeblendete Dubletten | `<Ordner>/.print-manager/dubletten.json` |
 | Papierkorb | `<Ordner>/.print-manager/papierkorb/` |
 | Einstellungen | `~/.config/print-manager/config.json` |
@@ -155,8 +157,8 @@ Der Index liegt bewusst **nicht** im Speicherort: SQLite auf NAS- oder Sync-Ordn
 fehleranfällig, und der Index lässt sich jederzeit neu erzeugen. Wird die Datei gelöscht, baut
 der Print Manager sie beim nächsten Start neu auf. Der Inhalt der
 Originaldateien wird nie verändert. Verschoben werden Dateien nur, wenn du sie in der
-Dubletten-Ansicht in den Papierkorb legst; endgültig gelöscht wird keine Druckdatei.
-Gelöscht wird nur ein Foto der Druckhistorie, wenn du es ersetzt oder den Eintrag nach Rückfrage löschst.
+Dubletten-Ansicht in den Papierkorb legst, und Fotos der Druckhistorie, die du entfernst.
+Endgültig gelöscht wird nichts.
 
 ### Wie die Maße berechnet werden
 

@@ -86,12 +86,20 @@
       <button id="fitPrinter" class="mini" title="Bauraum des Druckers eintragen">Drucker</button>
       <button id="fitClear" class="mini" title="Maßfilter löschen">✕</button>
     </div>
+    <select id="resultFilter" title="Ergebnis des letzten Drucks">
+      <option value="">Jedes Ergebnis</option>
+      <option value="gut">Zuletzt gut</option>
+      <option value="geht so">Zuletzt geht so</option>
+      <option value="misslungen">Zuletzt misslungen</option>
+    </select>
+    <select id="materialFilter" title="Material (in einem der Drucke)"><option value="">Jedes Material</option></select>
     <select id="tagFilter" title="Tag"><option value="">Alle Tags</option></select>
     <select id="sortBy" title="Sortierung">
       <option value="name">Name A–Z</option>
       <option value="-mtime">Neueste zuerst</option>
       <option value="mtime">Älteste zuerst</option>
       <option value="-rating">Beste Bewertung</option>
+      <option value="-printed">Zuletzt gedruckt</option>
       <option value="-size">Größte zuerst</option>
       <option value="path">Ordner</option>
     </select>
@@ -161,16 +169,18 @@
             <label>Ergebnis
               <select id="hResult">
                 <option value="">–</option>
-                <option value="gelungen">gelungen</option>
-                <option value="maengel">mit Mängeln</option>
-                <option value="fehlgeschlagen">fehlgeschlagen</option>
+                <option value="gut">gut</option>
+                <option value="geht so">geht so</option>
+                <option value="misslungen">misslungen</option>
               </select>
             </label>
             <label>Notiz <textarea id="hNotes" rows="2" placeholder="z. B. Stützen, Temperatur, was beim nächsten Mal anders"></textarea></label>
-            <div class="history-photo">
-              <label class="button" id="hPhotoLabel">📷 Foto wählen<input id="hPhoto" type="file" accept="image/*" hidden></label>
-              <span class="sub" id="hPhotoInfo"></span>
-              <label class="check hidden" id="hPhotoRemoveBox"><input type="checkbox" id="hPhotoRemove"> Foto entfernen</label>
+            <div class="history-photo" id="hPhotoBox">
+              <div class="photo-row">
+                <label class="button">📷 Fotos wählen<input id="hPhoto" type="file" accept="image/*" multiple hidden></label>
+                <span class="sub" id="hPhotoInfo"></span>
+              </div>
+              <div class="photo-list" id="hPhotoList"></div>
             </div>
             <div class="history-buttons">
               <button type="button" id="hCancel">Abbrechen</button>
@@ -249,7 +259,6 @@
         <p class="hint">Ein Modell gilt als zu groß, wenn es in keiner Ausrichtung (90°-Drehungen) in diesen Raum passt.
           Voreinstellung: Bambu Lab P1S, 256 × 256 × 256 mm.</p>
       </fieldset>
-      <p class="hint" id="lanHint"></p>
       <p class="hint" id="indexHint"></p>
       <div class="picker-foot">
         <span></span>
@@ -263,6 +272,8 @@
     <img id="photoImg" alt="">
     <div class="photo-caption" id="photoCaption"></div>
     <button class="icon-btn" id="photoClose" title="Schließen (Esc)">✕</button>
+    <button class="nav prev" id="photoPrev" title="Vorheriges Foto (←)">‹</button>
+    <button class="nav next" id="photoNext" title="Nächstes Foto (→)">›</button>
   </div>
 
   <div id="toast" class="toast hidden"></div>
