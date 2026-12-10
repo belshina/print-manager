@@ -148,7 +148,38 @@
 
         <div class="rating big" id="dRating" role="radiogroup" aria-label="Bewertung"></div>
 
-        <label class="check"><input type="checkbox" id="dPrinted"> Schon gedruckt</label>
+        <section class="history" aria-labelledby="hTitle">
+          <div class="history-head">
+            <h3 id="hTitle">Druckhistorie <span class="sub" id="hCount"></span></h3>
+            <button id="hAdd" class="mini" title="Neuen Druck mit Datum, Material, Ergebnis und Foto eintragen">+ Druck eintragen</button>
+          </div>
+          <form id="hForm" class="history-form hidden">
+            <div class="history-row">
+              <label>Datum <input id="hDate" type="date"></label>
+              <label>Material <input id="hMaterial" list="materialList" maxlength="60" placeholder="z. B. PETG schwarz"></label>
+            </div>
+            <label>Ergebnis
+              <select id="hResult">
+                <option value="">–</option>
+                <option value="gelungen">gelungen</option>
+                <option value="maengel">mit Mängeln</option>
+                <option value="fehlgeschlagen">fehlgeschlagen</option>
+              </select>
+            </label>
+            <label>Notiz <textarea id="hNotes" rows="2" placeholder="z. B. Stützen, Temperatur, was beim nächsten Mal anders"></textarea></label>
+            <div class="history-photo">
+              <label class="button" id="hPhotoLabel">📷 Foto wählen<input id="hPhoto" type="file" accept="image/*" hidden></label>
+              <span class="sub" id="hPhotoInfo"></span>
+              <label class="check hidden" id="hPhotoRemoveBox"><input type="checkbox" id="hPhotoRemove"> Foto entfernen</label>
+            </div>
+            <div class="history-buttons">
+              <button type="button" id="hCancel">Abbrechen</button>
+              <button type="submit" class="primary" id="hSave">Speichern</button>
+            </div>
+          </form>
+          <ul id="hList" class="history-list"></ul>
+          <datalist id="materialList"></datalist>
+        </section>
 
         <div class="field">
           <label for="dTags">Tags</label>
@@ -218,12 +249,20 @@
         <p class="hint">Ein Modell gilt als zu groß, wenn es in keiner Ausrichtung (90°-Drehungen) in diesen Raum passt.
           Voreinstellung: Bambu Lab P1S, 256 × 256 × 256 mm.</p>
       </fieldset>
+      <p class="hint" id="lanHint"></p>
       <p class="hint" id="indexHint"></p>
       <div class="picker-foot">
         <span></span>
         <button class="primary" type="submit">Speichern</button>
       </div>
     </form>
+  </div>
+
+  <!-- Foto der Druckhistorie -->
+  <div id="photoView" class="modal photo-view hidden" role="dialog" aria-modal="true" aria-label="Foto">
+    <img id="photoImg" alt="">
+    <div class="photo-caption" id="photoCaption"></div>
+    <button class="icon-btn" id="photoClose" title="Schließen (Esc)">✕</button>
   </div>
 
   <div id="toast" class="toast hidden"></div>

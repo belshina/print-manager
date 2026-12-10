@@ -55,8 +55,19 @@ Aktionen: „Das behalten" führt Notizen, Tags und Bewertung zusammen und versc
 
 **Abnahme:** Testgruppen für identisch, gedreht und gespiegelt; Verschieben ist rückgängig zu machen.
 
-### M4 – Druckhistorie mit Foto
+### M4 – Druckhistorie mit Foto (umgesetzt)
 Mehrere Einträge je Modell: Datum, Material, Ergebnis, Notiz, Foto. Das bisherige Häkchen „schon gedruckt" wird als Eintrag ohne Datum übernommen. Fotos liegen im Speicherort neben `library.json`. Foto-Upload auch vom Handy.
+
+Umgesetzt am 10.12.2026 (`print_manager/history.py`, `static/js/history.js`).
+- Einträge stehen in `library.json` unter `history` beim Modell, Fotos in `.print-manager/fotos/` mit Zufallsnamen. Einträge verweisen nur über den Dateinamen auf ihr Foto, so wandern Fotos beim Verschieben einer Datei und beim Zusammenführen von Dubletten mit.
+- Ergebnis: gelungen, mit Mängeln, fehlgeschlagen (oder leer). Material frei mit Vorschlägen.
+- Altes Häkchen: wird ohne Umschreiben der Datei als Eintrag ohne Datum angezeigt und erst bei einer Änderung gespeichert. Der erste neue Eintrag ersetzt es, solange es leer ist. `printed` wird weiter mitgeschrieben, damit ältere Versionen auf anderen Rechnern den Status sehen.
+- Handy: Fotos werden im Browser auf 2048 px verkleinert (entfernt dabei EXIF/GPS), der Server prüft den Inhalt (JPEG, PNG, WebP, max. 20 MB). Eintragen und Foto-Upload sind wie Notizen auch aus dem Heimnetz erlaubt, Dateien verschieben weiterhin nur lokal. Unter ⚙ steht die Adresse fürs Handy.
+- Nebenbei behoben: Auf schmalen Bildschirmen war die Seite breiter als das Display (Kopfzeile und Detailansicht).
+- Material und Notizen der Drucke sind durchsuchbar.
+
+**Abnahme** (im Plan nicht vorgegeben, so festgelegt): Ein altes Häkchen erscheint als Eintrag ohne Datum; ein Druck mit Foto lässt sich vom Handy (Pixel-7-Ansicht) eintragen; Historie und Foto bleiben nach Verschieben der Datei und nach Zusammenführen/Wiederherstellen von Dubletten erhalten; ungültige Fotos werden abgelehnt. Abgedeckt durch `tests/test_history.py` und einen Browserdurchlauf.
+- **Offen:** Test mit echtem Handy (iPhone: HEIC-Fotos werden vom Browser normalerweise als JPEG geliefert)
 
 ### M5 – Überhang-Ampel
 Umschalter im Viewer: Flächen über einem einstellbaren Winkel (Standard 45°) rot einfärben, Auflagefläche ausnehmen. Gilt für die Ausrichtung in der Datei.

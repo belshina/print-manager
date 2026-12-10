@@ -16,6 +16,8 @@ from pathlib import Path
 
 from .config import atomic_write_text, cache_dir, data_dir
 from .duplicates import DuplicateError, Ignored, Trash, find_groups, free_name, merge_meta, move_file
+from .history import (LEGACY_ID, MAX_ENTRIES, HistoryError, Photos, blank_entry, history_of, is_plain,
+                      new_id, normalize_fields, sorted_history)
 from .index import Index, public_fields
 
 # Endung -> (Typ, im Browser als 3D darstellbar)
@@ -85,7 +87,8 @@ def normalize_meta(raw: dict) -> dict:
 
 
 def is_empty_meta(entry: dict) -> bool:
-    return not (entry.get("rating") or entry.get("notes") or entry.get("tags") or entry.get("printed"))
+    return not (entry.get("rating") or entry.get("notes") or entry.get("tags") or entry.get("printed")
+                or entry.get("history"))
 
 
 class Library:
@@ -101,6 +104,9 @@ class Library:
         self.ignored = Ignored(self.meta_path.with_name(
             "dubletten.json" if self.meta_path.name == META_FILENAME else self.meta_path.stem + ".dubletten.json"))
         self.trash = Trash(self.root)
+        # M4: Fotos neben library.json (bzw. neben der Ersatzdatei, wenn der Ordner schreibgeschützt ist)
+        self.photos = Photos(self.meta_path.with_name(
+            "fotos" if self.meta_path.name == META_FILENAME else self.meta_path.stem + "-fotos"))
         self.walk_count = 0
         self._lock = threading.RLock()
         self._files = {}  # relpath -> info dict
@@ -154,11 +160,13 @@ class Library:
 
     def _meta_view(self, rel: str) -> dict:
         entry = self._meta.get(rel, {})
+        history = sorted_history(history_of(entry))
         return {
             "rating": entry.get("rating", 0),
             "notes": entry.get("notes", ""),
             "tags": entry.get("tags", []),
-            "printed": entry.get("printed", False),
+            "printed": bool(history),
+            "history": history,
             "updated": entry.get("updated"),
         }
 
@@ -169,11 +177,30 @@ class Library:
 
     def update_meta(self, rel: str, changes: dict) -> dict:
         changes = normalize_meta(changes)
+        printed = changes.pop("printed", None)
+        return self._change(rel, lambda entry: self._apply_printed(entry, printed, changes))
+
+    @staticmethod
+    def _apply_printed(entry: dict, printed, changes: dict) -> None:
+        entry.update(changes)
+        if printed is None:
+            return
+        # „Schon gedruckt“ (ältere Oberfläche, API): ein Eintrag ohne Angaben
+        hist = history_of(entry)
+        if printed and not hist:
+            hist = [blank_entry(LEGACY_ID)]
+        elif not printed:
+            hist = [h for h in hist if not is_plain(h)]
+        entry["history"] = hist
+        entry["printed"] = bool(hist)
+
+    def _change(self, rel: str, change) -> dict:
+        """Metadaten einer Datei ändern und speichern; change(entry) bearbeitet den Eintrag."""
         path = self.resolve(rel)
         with self._lock:
             self._load_meta()  # Änderungen anderer Rechner übernehmen
             entry = dict(self._meta.get(rel, {}))
-            entry.update(changes)
+            change(entry)
             entry["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S")
             try:
                 st = path.stat()
@@ -188,6 +215,95 @@ class Library:
                 self._meta[rel] = entry
             self._save_meta()
         return self.get_meta(rel)
+
+    # ------------------------------------------------------------ Druckhistorie (M4)
+    def _history_change(self, rel: str, change) -> dict:
+        """Wie _change, aber für die Druckhistorie: change(hist) liefert die neue Liste."""
+        def apply(entry):
+            hist = change(history_of(entry))
+            if len(hist) > MAX_ENTRIES:
+                raise HistoryError("Höchstens %d Einträge je Modell" % MAX_ENTRIES)
+            entry["history"] = hist
+            entry["printed"] = bool(hist)
+        return self._change(rel, apply)
+
+    @staticmethod
+    def _find(hist: list, entry_id: str) -> dict:
+        for h in hist:
+            if h["id"] == entry_id:
+                return h
+        raise HistoryError("Diesen Druck-Eintrag gibt es nicht mehr – bitte die Ansicht aktualisieren.")
+
+    def add_print(self, rel: str, fields: dict) -> tuple:
+        """Neuen Druck-Eintrag anlegen. Liefert (Metadaten, Eintrags-ID)."""
+        fields = normalize_fields(fields)
+        entry = blank_entry(new_id())
+        entry.update(fields)
+        entry["created"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+
+        def change(hist):
+            # Das alte Häkchen ohne Angaben wird vom ersten richtigen Eintrag abgelöst
+            return [h for h in hist if not (h["id"] == LEGACY_ID and is_plain(h))] + [entry]
+        return self._history_change(rel, change), entry["id"]
+
+    def update_print(self, rel: str, entry_id: str, fields: dict) -> dict:
+        fields = normalize_fields(fields)
+
+        def change(hist):
+            self._find(hist, entry_id).update(fields)
+            return hist
+        return self._history_change(rel, change)
+
+    def delete_print(self, rel: str, entry_id: str) -> dict:
+        removed = []
+
+        def change(hist):
+            removed.append(self._find(hist, entry_id))
+            return [h for h in hist if h["id"] != entry_id]
+        meta = self._history_change(rel, change)
+        self._drop_photo(removed[0].get("photo"))
+        return meta
+
+    def set_print_photo(self, rel: str, entry_id: str, data) -> dict:
+        """Foto speichern (data: Bytes) oder entfernen (data: None)."""
+        with self._lock:
+            self._load_meta()
+            self._find(history_of(self._meta.get(rel, {})), entry_id)  # vor dem Speichern prüfen
+        name = self.photos.save(data) if data is not None else None
+        old = []
+
+        def change(hist):
+            entry = self._find(hist, entry_id)
+            old.append(entry.get("photo"))
+            entry["photo"] = name
+            return hist
+        try:
+            meta = self._history_change(rel, change)
+        except Exception:
+            self.photos.remove(name)
+            raise
+        self._drop_photo(old[0])
+        return meta
+
+    def _drop_photo(self, name) -> None:
+        """Foto löschen, sofern kein anderer Eintrag (z. B. nach Zusammenführen) darauf verweist."""
+        if not name:
+            return
+        with self._lock:
+            for entry in self._meta.values():
+                if any(h.get("photo") == name for h in history_of(entry)):
+                    return
+            self.photos.remove(name)
+
+    def materials(self) -> list:
+        with self._lock:
+            self._load_meta()
+            seen = {}
+            for entry in self._meta.values():
+                for h in history_of(entry):
+                    if h.get("material"):
+                        seen.setdefault(h["material"].lower(), h["material"])
+        return sorted(seen.values(), key=str.lower)
 
     # ------------------------------------------------------------ Dateien
     def resolve(self, rel: str) -> Path:
@@ -352,6 +468,8 @@ class Library:
             merged = merge_meta(before or {}, [(rel, self._meta.get(rel, {})) for rel in remove])
             after = dict(before or {})
             after.update(normalize_meta(merged))
+            if merged["history"] or "history" in after:
+                after["history"] = merged["history"]
             if not is_empty_meta(after) and after != before:
                 after.update(updated=time.strftime("%Y-%m-%dT%H:%M:%S"), size=self._files[keep]["size"],
                              hash=self.index.sha1(keep))

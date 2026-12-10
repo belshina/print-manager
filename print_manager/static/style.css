@@ -290,9 +290,54 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 .trash-entry { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .trash-entry ul { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 
+/* Druckhistorie (M4) */
+.history { display: flex; flex-direction: column; gap: 8px; }
+.history-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.history-head h3 { margin: 0; font-size: 13px; }
+.history-form { display: flex; flex-direction: column; gap: 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.history-form label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.history-form input:not([type="checkbox"]), .history-form select, .history-form textarea {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; color: var(--text); font-size: 14px; min-height: 0;
+}
+.history-form textarea { resize: vertical; min-height: 48px; flex: none; }
+.history-row { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+.history-photo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.history-photo label.button { display: inline-block; flex-direction: row; color: var(--text); font-size: 14px; }
+.history-photo .check { flex-direction: row; }
+.history-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.history-list li { display: grid; grid-template-columns: 56px 1fr auto; gap: 8px; align-items: start; border: 1px solid var(--border); border-radius: 10px; padding: 6px; font-size: 13px; }
+.history-list .photo { width: 56px; height: 56px; border-radius: 6px; padding: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--panel-2); color: var(--muted); }
+.history-list .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.history-list .when { font-weight: 600; }
+.history-list .h-notes { white-space: pre-wrap; word-break: break-word; color: var(--muted); }
+.history-list .h-tools { display: flex; flex-direction: column; gap: 4px; }
+.history-list .h-tools button { padding: 2px 8px; font-size: 12px; }
+.history-list li.history-empty { display: block; border: 0; padding: 0; color: var(--muted); }
+.result { display: inline-block; border-radius: 999px; padding: 0 8px; font-size: 12px; margin-left: 4px; }
+.result.gelungen { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.result.maengel { background: color-mix(in srgb, #d97706 20%, transparent); color: #d97706; }
+.result.fehlgeschlagen { background: var(--error-bg); color: var(--error-text); }
+.photo-view { flex-direction: column; gap: 8px; z-index: 20; background: rgba(10, 14, 20, .9); }
+.photo-view img { max-width: 100%; max-height: calc(100% - 48px); object-fit: contain; border-radius: 8px; }
+.photo-caption { color: #fff; font-size: 14px; text-align: center; }
+.photo-view #photoClose { position: absolute; top: 12px; right: 12px; }
+
 @media (max-width: 900px) {
-  .detail { grid-template-columns: 1fr; grid-template-rows: 50vh auto; overflow: auto; }
+  .detail { grid-template-columns: minmax(0, 1fr); grid-template-rows: 50vh auto; overflow: auto; }
   .side { border-left: 0; border-top: 1px solid var(--border); }
   .library-btn { max-width: 30vw; }
   .brand span { display: none; }
+}
+@media (max-width: 600px) {
+  /* Handy: nichts breiter als der Bildschirm, Suche in eigener Zeile */
+  .topbar { flex-wrap: wrap; gap: 8px; }
+  .library-btn { flex: 1; min-width: 0; max-width: none; }
+  .search { order: 1; flex-basis: 100%; min-width: 0; }
+  .search input { min-width: 0; width: 100%; }
+  /* Detailansicht über die ganze Fläche, Eingaben groß genug zum Tippen */
+  .modal { padding: 0; }
+  .detail { border-radius: 0; grid-template-rows: 38vh auto; }
+  .history-form input:not([type="checkbox"]), .history-form select, .history-form textarea { font-size: 16px; }
+  .history-row { grid-template-columns: 1fr; }
 }

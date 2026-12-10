@@ -6,6 +6,7 @@ import json
 import mimetypes
 import os
 import shutil
+import socket
 import subprocess
 import threading
 import urllib.parse
@@ -17,6 +18,7 @@ from . import APP_NAME, __version__
 from .config import Config, cache_dir
 from .extract import embedded_thumbnail, file_details, image_mime
 from .finder import filter_files
+from .history import MAX_PHOTO, PHOTO_TYPES, HistoryError
 from .library import FILE_TYPES, Library
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -135,6 +137,19 @@ def open_with_system(path: Path, reveal: bool = False):
     return None
 
 
+def lan_url(port: int):
+    """Adresse, unter der z. B. das Handy den Print Manager im Heimnetz erreicht."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # sendet nichts, wählt nur die Netzwerkkarte
+            ip = s.getsockname()[0]
+    except OSError:
+        return None
+    if ip.startswith("127."):
+        return None
+    return "http://%s:%d/" % (ip, port)
+
+
 def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
     class Handler(BaseHTTPRequestHandler):
         server_version = "PrintManager/" + __version__
@@ -234,6 +249,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                     "/api/browse": self.api_browse,
                     "/api/duplicates": self.api_duplicates,
                     "/api/trash": self.api_trash,
+                    "/api/photo": self.api_photo_get,
                 }.get(route)
                 if handler:
                     return handler()
@@ -261,6 +277,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/duplicates/discard": self.api_duplicates_discard,
                 "/api/trash/restore": self.api_trash_restore,
                 "/api/trash/reveal": self.api_trash_reveal,
+                "/api/history": self.api_history,
+                "/api/history/photo": self.api_history_photo,
             }.get(route)
             try:
                 if handler:
@@ -301,6 +319,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "last_index": lib.index.last_run if lib else None,
                 "index_file": str(lib.index.db_path) if lib else None,
                 "printer": state.config.printer,
+                "lan_url": lan_url(self.server.server_address[1]) if lan_mode else None,
             })
 
         def api_files(self):
@@ -311,7 +330,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             q, fit = self._param("q"), self._param("fit")
             if q or fit:
                 files = filter_files(files, q, fit)
-            self._json({"files": files, "tags": lib.all_tags(), "scanning": lib.scanning})
+            self._json({"files": files, "tags": lib.all_tags(), "materials": lib.materials(),
+                        "scanning": lib.scanning})
 
         def api_file(self):
             lib = self._library()
@@ -485,6 +505,58 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             if err:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, err)
             self._json({"ok": True})
+
+        # ---------------------------------------------------------- Druckhistorie (M4)
+        # Bewusst auch aus dem Heimnetz erlaubt (Foto-Upload vom Handy), wie Notizen und Tags.
+        def api_history(self):
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            data = self._json_object()
+            entry_id = str(data.pop("id", "") or "")
+            try:
+                if not entry_id:
+                    meta, entry_id = lib.add_print(rel, data)
+                elif data.pop("delete", False):
+                    meta = lib.delete_print(rel, entry_id)
+                else:
+                    meta = lib.update_print(rel, entry_id, data)
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Speichern nicht möglich: %s" % exc)
+            self._json({"meta": meta, "id": entry_id, "materials": lib.materials()})
+
+        def api_history_photo(self):
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            entry_id = self._param("id", "")
+            data = None if self._param("remove") else self._read_body(MAX_PHOTO)
+            if data is not None and not data:
+                raise HistoryError("Kein Foto empfangen")
+            try:
+                meta = lib.set_print_photo(rel, entry_id, data)
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Foto nicht gespeichert: %s" % exc)
+            self._json({"meta": meta})
+
+        def api_photo_get(self):
+            lib = self._library()
+            if lib is None:
+                return
+            try:
+                path = lib.photos.path(self._param("name", ""))
+                data = path.read_bytes()
+            except (HistoryError, OSError):
+                return self._error(HTTPStatus.NOT_FOUND, "Foto nicht gefunden")
+            # Fotonamen sind zufällig und werden nie wiederverwendet
+            self._send(HTTPStatus.OK, data, PHOTO_TYPES[path.suffix[1:]],
+                       {"Cache-Control": "private, max-age=31536000, immutable"})
 
         # ---------------------------------------------------------- Dubletten (M3)
         def api_duplicates(self):

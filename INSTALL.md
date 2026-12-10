@@ -119,15 +119,16 @@ Wichtig ist vor allem diese Datei im Ordner der Druckdateien:
 <Druckordner>/.print-manager/library.json
 ```
 
-Sie enthält Notizen, Bewertungen und Tags. Der Ordner `.print-manager` ist versteckt: Beim Sichern
-oder Synchronisieren darauf achten, dass versteckte Dateien mitgenommen werden.
+Sie enthält Notizen, Bewertungen, Tags und die Druckhistorie. Die Fotos der Druckhistorie liegen
+daneben im Ordner `fotos` und gehören ebenfalls in die Sicherung. Der Ordner `.print-manager` ist
+versteckt: Beim Sichern oder Synchronisieren darauf achten, dass versteckte Dateien mitgenommen werden.
 
 Daneben liegen `dubletten.json` (als „Kein Duplikat“ markierte Gruppen) und der Ordner `papierkorb`
 mit aussortierten Dateien. Er wird nie automatisch geleert: Was du nicht mehr brauchst, löschst du
 dort selbst.
 
 Ist der Druckordner schreibgeschützt, liegt die Datei stattdessen unter
-`~/.local/share/print-manager/libraries/`.
+`~/.local/share/print-manager/libraries/` (Fotos im Ordner `<kennung>-fotos` daneben).
 
 Vorschaubilder und Index unter `~/.cache/print-manager/` brauchen keine Sicherung, sie werden bei
 Bedarf neu erzeugt. Selbst aufgenommene Vorschaubilder („📷 Als Vorschau“) liegen ebenfalls dort
