@@ -28,6 +28,9 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
 - **„Zu groß für P1S“**: Modelle, die in keiner Ausrichtung in den Bauraum passen, werden markiert
   und lassen sich filtern. Druckername und Bauraum sind unter ⚙ einstellbar
   (Standard: Bambu Lab P1S, 256 × 256 × 256 mm).
+- **Dubletten**: findet identische Dateien und gleiche Modelle, auch gedreht, umbenannt oder als anderes
+  Format gespeichert. Überzählige wandern auf Knopfdruck in einen Papierkorb, Notizen, Tags und
+  Bewertung werden zusammengeführt, alles lässt sich zurückholen.
 - **Helles und dunkles Design**: Knopf oben rechts wechselt zwischen Hell, Dunkel und Automatisch (folgt der Systemeinstellung).
 - Dateien mit dem Standardprogramm (z. B. Slicer) öffnen oder im Dateimanager anzeigen.
 - STEP, SCAD, FreeCAD, Blender, Resin-Dateien usw. werden mit aufgelistet (ohne 3D-Vorschau),
@@ -44,14 +47,14 @@ Optional: `zenity` oder `kdialog` für den nativen Ordnerdialog (sonst eingebaut
 ## Installation
 
 ```sh
-git clone https://github.com/belshina/print-manager
-cd print-manager
+git clone https://github.com/belshina/print-manager ~/werkzeuge/print-manager
+cd ~/werkzeuge/print-manager
 ./install.sh
 ```
 
 Danach gibt es „Print Manager“ im Anwendungsmenü sowie den Befehl `print-manager`.
 Die Installation erfolgt nur für den aktuellen Benutzer (kein root nötig).
-Entfernen mit `./install.sh --uninstall`.
+Offene Pull Requests testen mit `./test.sh`, aktualisieren mit `./update.sh`, entfernen mit `./install.sh --uninstall`.
 
 Ausführliche Anleitung mit Aktualisieren, Datensicherung und Fehlerbehebung: [INSTALL.md](INSTALL.md).
 
@@ -77,6 +80,26 @@ Alternativ per pip/pipx: `pipx install .`
 Notizen werden beim Tippen automatisch gespeichert. Mit „📷 Als Vorschau“ wird die aktuelle
 3D-Ansicht als Kachelbild übernommen.
 
+### Dubletten aufräumen
+
+Der Knopf **Dubletten** zeigt alle Verdachtsfälle nebeneinander:
+
+| Anzeige | Bedeutung |
+|---|---|
+| Identisch | Inhalt exakt gleich (SHA-1) |
+| Gleiche Form | Dreieckszahl, Volumen und Oberfläche stimmen überein, vermutlich dasselbe Modell |
+| Andere Größe | gleiche Proportionen, anders skaliert (zählt am Knopf nicht mit) |
+
+- **Das behalten** wählt die Datei, die bleibt. Die übrigen lassen sich einzeln auf „Bleibt auch“
+  umstellen. Erst **… in den Papierkorb** verschiebt etwas.
+- **Kein Duplikat** blendet die Gruppe aus, auch nach Umbenennen. Kommt eine weitere Kopie hinzu,
+  erscheint sie wieder.
+- Ein Klick auf ein Bild öffnet die 3D-Ansicht, ← / → wechselt innerhalb der Gruppe.
+
+Grenzen: Gespiegelte Teile (links/rechts) haben dieselben Werte und erscheinen als „Gleiche Form“.
+Nicht erkannt werden Modelle, die neu vernetzt oder repariert wurden, und einzelne Teile innerhalb
+einer 3MF mit mehreren Objekten.
+
 ### Startoptionen
 
 ```
@@ -95,6 +118,8 @@ print-manager [ORDNER] [--port 8765] [--no-browser] [--app] [--host 127.0.0.1]
 | Was | Wo |
 |---|---|
 | Notizen, Bewertungen, Tags | im Speicherort selbst: `<Ordner>/.print-manager/library.json` |
+| Ausgeblendete Dubletten | `<Ordner>/.print-manager/dubletten.json` |
+| Papierkorb | `<Ordner>/.print-manager/papierkorb/` |
 | Einstellungen | `~/.config/print-manager/config.json` |
 | Vorschaubilder (Cache) | `~/.cache/print-manager/thumbs/` |
 | Index (Maße, Volumen, Hash …) | `~/.cache/print-manager/index/<kennung>.sqlite` |
@@ -107,8 +132,9 @@ Dateiinhalts automatisch wieder zu. Ist der Ordner schreibgeschützt, landen die
 
 Der Index liegt bewusst **nicht** im Speicherort: SQLite auf NAS- oder Sync-Ordnern ist
 fehleranfällig, und der Index lässt sich jederzeit neu erzeugen. Wird die Datei gelöscht, baut
-der Print Manager sie beim nächsten Start neu auf. Die Originaldateien werden nie verändert –
-sie werden nur gelesen.
+der Print Manager sie beim nächsten Start neu auf. Der Inhalt der
+Originaldateien wird nie verändert. Verschoben werden Dateien nur, wenn du sie in der
+Dubletten-Ansicht in den Papierkorb legst; endgültig gelöscht wird nichts.
 
 ### Wie die Maße berechnet werden
 
@@ -140,7 +166,8 @@ python3 tools/compare_viewer_dims.py ~/3D-Druck  # eigene Sammlung
 
 Aufbau: `print_manager/` enthält einen kleinen HTTP-Server (`server.py`, nur Standardbibliothek),
 die Bibliotheks-/Metadatenverwaltung (`library.py`), den SQLite-Index (`index.py`), die
-Geometrie-Auswertung in reinem Python (`geometry.py`), Suche und Maßfilter (`finder.py`) und das
+Geometrie-Auswertung in reinem Python (`geometry.py`), Suche und Maßfilter (`finder.py`),
+die Dubletten-Erkennung samt Papierkorb (`duplicates.py`) und das
 Auslesen eingebetteter Vorschaubilder (`extract.py`).
 Die Oberfläche liegt in `print_manager/static/` und nutzt das mitgelieferte
 [three.js](https://threejs.org) (MIT-Lizenz, `static/vendor/three/`) – es wird also keine

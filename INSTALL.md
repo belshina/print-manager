@@ -5,7 +5,8 @@ andere Arch-Systeme, alles andere ist auf jeder Distribution gleich. Alle Befehl
 fish-Shell; wo bash oder zsh etwas anderes brauchen, steht es dabei.
 
 Der Print Manager wird nur für den aktuellen Benutzer installiert, root-Rechte sind nicht nötig.
-Deine Druckdateien werden nur gelesen, nie verändert.
+Der Inhalt deiner Druckdateien wird nie verändert. Verschoben werden Dateien nur, wenn du sie in der
+Dubletten-Ansicht selbst in den Papierkorb legst.
 
 ## 1. Voraussetzungen prüfen
 
@@ -28,12 +29,33 @@ Optional:
 ## 2. Installieren
 
 ```fish
-git clone https://github.com/belshina/print-manager ~/print-manager
-cd ~/print-manager
+mkdir -p ~/werkzeuge
+git clone https://github.com/belshina/print-manager ~/werkzeuge/print-manager
+cd ~/werkzeuge/print-manager
 ./install.sh
 ```
 
-Den Ordner `~/print-manager` behalten, er wird für Updates gebraucht.
+Dabei entstehen zwei Orte mit verschiedenen Aufgaben:
+
+| Ort | Aufgabe |
+|---|---|
+| `~/werkzeuge/print-manager` | Quellordner von GitHub, nur für Installation und Updates. Bitte behalten. |
+| `~/.local/share/print-manager/app` | das installierte Programm, startet über Menü oder `print-manager`. Nichts von Hand ändern. |
+
+Druckdateien gehören in keinen der beiden Ordner, sondern in einen eigenen, etwa `~/3D-Druck`.
+
+### Umstieg vom ZIP-Download
+
+Wer das Repo bisher als ZIP heruntergeladen hat, holt es einmalig neu. Zuerst den Print Manager über
+⏻ beenden. Heißt der alte Ordner genau `print-manager`, ihn vorher umbenennen:
+
+```fish
+mv ~/werkzeuge/print-manager ~/werkzeuge/print-manager-alt
+```
+
+Dann wie oben klonen und `./install.sh` ausführen. Notizen und Einstellungen werden weiter gefunden,
+sie liegen nicht im Programmordner. Den alten Ordner erst löschen, wenn alles läuft und sicher keine
+eigenen Druckdateien darin liegen.
 
 ## 3. Erster Start
 
@@ -56,22 +78,42 @@ danach werden nur neue und geänderte Dateien berechnet.
 Wer nur das Fenster oder den Tab schließt, lässt das Programm im Hintergrund weiterlaufen. Ein
 erneuter Start öffnet dann einfach wieder die Oberfläche.
 
-## Aktualisieren
-
-1. Print Manager über ⏻ beenden. Läuft er weiter, zeigt er auch nach dem Update die alte Version.
-2. Neue Version holen und installieren:
+## Neue Version testen, bevor sie gemergt wird
 
 ```fish
-cd ~/print-manager
-git pull
-./install.sh
+~/werkzeuge/print-manager/test.sh
 ```
+
+Das Skript holt den offenen Pull Request, führt die automatischen Tests aus und startet ihn mit einer
+Kopie der Sammlung in `~/3D-Druck-Test`. Dort darf alles ausprobiert werden: Echte Dateien, Notizen,
+Einstellungen und die installierte Version bleiben unberührt. Sie darf dabei auch weiterlaufen.
+
+| Befehl | Wirkung |
+|---|---|
+| `test.sh` | offenen Pull Request testen |
+| `test.sh 6` | Pull Request Nr. 6 testen, falls mehrere offen sind |
+| `test.sh --neu` | Testordner vorher frisch aus der echten Sammlung kopieren |
+| `test.sh --sammlung ~/3D-Druck` | echte Sammlung selbst angeben |
+
+Alles in Ordnung: Pull Request auf GitHub mergen und aktualisieren, siehe nächster Abschnitt.
+Andernfalls nicht mergen, nach der Korrektur `test.sh` einfach erneut starten.
+
+## Aktualisieren
+
+Print Manager über ⏻ beenden, dann:
+
+```fish
+~/werkzeuge/print-manager/update.sh
+```
+
+Das Skript holt die neue Version von GitHub (immer `main`, also nur Gemergtes), zeigt die Neuerungen und installiert sie. Läuft der
+Print Manager noch, bricht es mit einem Hinweis ab.
 
 Notizen, Bewertungen, Tags und Einstellungen bleiben erhalten.
 
 ## Daten sichern
 
-Wichtig ist nur diese eine Datei im Ordner der Druckdateien:
+Wichtig ist vor allem diese Datei im Ordner der Druckdateien:
 
 ```
 <Druckordner>/.print-manager/library.json
@@ -79,6 +121,10 @@ Wichtig ist nur diese eine Datei im Ordner der Druckdateien:
 
 Sie enthält Notizen, Bewertungen und Tags. Der Ordner `.print-manager` ist versteckt: Beim Sichern
 oder Synchronisieren darauf achten, dass versteckte Dateien mitgenommen werden.
+
+Daneben liegen `dubletten.json` (als „Kein Duplikat“ markierte Gruppen) und der Ordner `papierkorb`
+mit aussortierten Dateien. Er wird nie automatisch geleert: Was du nicht mehr brauchst, löschst du
+dort selbst.
 
 Ist der Druckordner schreibgeschützt, liegt die Datei stattdessen unter
 `~/.local/share/print-manager/libraries/`.
@@ -92,8 +138,7 @@ und gehen beim Löschen verloren.
 Zuerst über ⏻ beenden, dann:
 
 ```fish
-cd ~/print-manager
-./install.sh --uninstall
+~/werkzeuge/print-manager/install.sh --uninstall
 ```
 
 Notizen und Druckdateien bleiben erhalten. Einstellungen und Cache bei Bedarf zusätzlich löschen:

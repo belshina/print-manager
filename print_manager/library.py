@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from .config import atomic_write_text, cache_dir, data_dir
+from .duplicates import DuplicateError, Ignored, Trash, find_groups, free_name, merge_meta, move_file
 from .index import Index, public_fields
 
 # Endung -> (Typ, im Browser als 3D darstellbar)
@@ -97,6 +98,9 @@ class Library:
             key = hashlib.sha1(str(self.root).encode("utf-8", "surrogateescape")).hexdigest()[:16]
             index_path = cache_dir() / "index" / (key + ".sqlite")
         self.index = Index(index_path)
+        self.ignored = Ignored(self.meta_path.with_name(
+            "dubletten.json" if self.meta_path.name == META_FILENAME else self.meta_path.stem + ".dubletten.json"))
+        self.trash = Trash(self.root)
         self.walk_count = 0
         self._lock = threading.RLock()
         self._files = {}  # relpath -> info dict
@@ -289,6 +293,133 @@ class Library:
                 result.append(item)
         result.sort(key=lambda f: f["path"].lower())
         return result
+
+    # ------------------------------------------------------------ Dubletten (M3)
+    def _current_rows(self) -> dict:
+        """Index-Zeilen, die zum aktuellen Dateistand passen."""
+        rows = self.index.rows()
+        return {rel: rows[rel] for rel, f in self._files.items()
+                if rel in rows and rows[rel]["size"] == f["size"] and rows[rel]["mtime_ns"] == f["mtime_ns"]}
+
+    def duplicates(self) -> list:
+        with self._lock:
+            # Verknüpfungen sind keine Kopien: Würde ihr Ziel aussortiert, wäre der Inhalt weg
+            rows = {rel: r for rel, r in self._current_rows().items() if not (self.root / rel).is_symlink()}
+            groups = find_groups(rows)
+            self.ignored.mark(groups)
+            return groups
+
+    def _group_with(self, paths) -> dict:
+        wanted = set(paths)
+        for group in self.duplicates():
+            if wanted <= set(group["paths"]):
+                return group
+        raise DuplicateError("Diese Dateien bilden keine Dubletten-Gruppe mehr – bitte die Ansicht aktualisieren.")
+
+    def ignore_duplicates(self, paths, ignored=True) -> None:
+        with self._lock:
+            wanted = set(paths)
+            for group in self.duplicates():
+                if wanted == set(group["paths"]):
+                    return self.ignored.set(group["hashes"], ignored)
+            raise DuplicateError("Die Gruppe hat sich geändert – bitte die Ansicht aktualisieren.")
+
+    def _check_idle(self) -> None:
+        if self.scanning:
+            raise DuplicateError("Der Ordner wird gerade eingelesen – bitte kurz warten.")
+
+    def _check_unchanged(self, rel: str) -> None:
+        info = self._files.get(rel)
+        try:
+            st = (self.root / rel).stat()
+        except OSError:
+            st = None
+        if not info or not st or (st.st_size, st.st_mtime_ns) != (info["size"], info["mtime_ns"]):
+            raise DuplicateError("%s wurde inzwischen geändert – bitte den Ordner neu einlesen." % rel)
+
+    def discard_duplicates(self, keep: str, remove: list) -> dict:
+        """Dateien in den Papierkorb verschieben, ihre Notizen usw. bei keep zusammenführen."""
+        remove = list(dict.fromkeys(remove))
+        if not remove or keep in remove:
+            raise DuplicateError("Eine Datei behalten und mindestens eine andere auswählen.")
+        with self._lock:
+            self._check_idle()
+            self._group_with([keep] + remove)
+            for rel in [keep] + remove:
+                self._check_unchanged(rel)
+            self._load_meta()
+            before = self._meta.get(keep)
+            merged = merge_meta(before or {}, [(rel, self._meta.get(rel, {})) for rel in remove])
+            after = dict(before or {})
+            after.update(normalize_meta(merged))
+            if not is_empty_meta(after) and after != before:
+                after.update(updated=time.strftime("%Y-%m-%dT%H:%M:%S"), size=self._files[keep]["size"],
+                             hash=self.index.sha1(keep))
+            else:
+                after = before
+            moved = []
+            try:
+                entry = self.trash.new_entry()
+                # Protokoll zuerst: So bleibt auch ein abgebrochener Vorgang wiederherstellbar
+                self.trash.write(entry, {
+                    "version": 1, "time": time.time(), "keep": keep, "keep_before": before, "keep_after": after,
+                    "files": [{"path": rel, "size": self._files[rel]["size"], "sha1": self.index.sha1(rel),
+                               "meta": self._meta.get(rel)} for rel in remove]})
+                for rel in remove:
+                    move_file(self.root / rel, self.trash.file_path(entry, rel))
+                    moved.append(rel)
+                for rel in remove:
+                    self._meta.pop(rel, None)
+                if after:
+                    self._meta[keep] = after
+                self._save_meta()
+            except OSError as exc:
+                for rel in moved:
+                    move_file(self.trash.file_path(entry, rel), self.root / rel)
+                self._meta_mtime = None
+                self._load_meta()  # Stand von der Platte, die Änderung gilt als nicht passiert
+                raise DuplicateError("Verschieben nicht möglich, es wurde nichts geändert: %s" % exc)
+            self._files = {rel: f for rel, f in self._files.items() if rel not in moved}
+            return {"id": entry, "moved": moved}
+
+    def restore_trash(self, entry: str) -> list:
+        """Einen Papierkorb-Vorgang rückgängig machen. Liefert [(alter Pfad, neuer Pfad)]."""
+        with self._lock:
+            self._check_idle()
+            data = self.trash.read(entry)
+            self._load_meta()
+            restored = []
+            try:
+                for f in data["files"]:
+                    target = self.root / f["path"]
+                    src = self.trash.file_path(entry, f["path"])
+                    if self.root not in target.resolve().parents or self.trash.dir not in src.resolve().parents:
+                        raise DuplicateError("Ungültiger Pfad im Papierkorb: %s" % f["path"])
+                    if not src.is_file():
+                        continue  # schon zurückgeholt oder von Hand entfernt
+                    target = free_name(target)
+                    move_file(src, target)
+                    rel = target.relative_to(self.root).as_posix()
+                    if f.get("meta"):
+                        self._meta[rel] = f["meta"]
+                    restored.append((f["path"], rel))
+            except OSError as exc:
+                raise DuplicateError("Wiederherstellen nicht vollständig möglich: %s" % exc)
+            finally:
+                # Zusammengeführte Notizen nur zurücknehmen, wenn sie seitdem niemand bearbeitet hat
+                keep = data.get("keep")
+                if len(restored) == len(data["files"]) and data.get("keep_after") \
+                        and self._meta.get(keep) == data["keep_after"]:
+                    if data.get("keep_before"):
+                        self._meta[keep] = data["keep_before"]
+                    else:
+                        self._meta.pop(keep, None)
+                if restored:
+                    self._save_meta()
+            if not restored:
+                raise DuplicateError("Im Papierkorb liegt zu diesem Vorgang keine Datei mehr.")
+            self.trash.finish(entry)
+            return restored
 
     def close(self) -> None:
         self.index.close()

@@ -1,5 +1,6 @@
 // Print Manager – Oberfläche
 import { fetchModel, ThumbnailRenderer, Viewer, disposeObject } from './models.js';
+import { Dupes } from './dupes.js';
 
 const $ = (sel) => document.querySelector(sel);
 const PREFS_KEY = 'print-manager.prefs';
@@ -59,12 +60,13 @@ function el(tag, attrs = {}, ...children) {
 }
 
 let toastTimer;
-function toast(msg, error = false) {
+function toast(msg, error = false, button = null) {
   const t = $('#toast');
-  t.textContent = msg;
+  t.replaceChildren(msg);
+  if (button) t.append(el('button', { onclick: () => { t.classList.add('hidden'); button.action(); } }, button.label));
   t.className = 'toast' + (error ? ' error' : '');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add('hidden'), error ? 5000 : 2500);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), button ? 8000 : error ? 5000 : 2500);
 }
 
 function savePrefs() { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); }
@@ -130,8 +132,9 @@ async function loadFiles() {
   fillFilters();
   render();
   clearTimeout(pollTimer);
-  if (data.scanning) pollProgress();
-  else if (!state.info.error) $('#status').className = 'status hidden';
+  if (data.scanning) { pollProgress(); return; }
+  loadDupes();
+  if (!state.info.error) $('#status').className = 'status hidden';
 }
 
 // M1: Fortschritt des Index-Laufs anzeigen, Liste regelmäßig auffrischen
@@ -178,7 +181,18 @@ async function loadFilesQuiet() {
   state.scanning = data.scanning;
   fillFilters();
   render();
+  await loadDupes();
 }
+
+// M3: Dubletten-Ansicht
+const loadDupes = () => dupes.load().catch((err) => console.warn('Dubletten:', err));
+const dupes = new Dupes({
+  $, el, api, toast, state, fmtDate, fmtSize, starsEl,
+  fmtDims: (d) => fmtDims(d),
+  loadThumb: (card) => loadThumb(card),
+  reload: () => loadFilesQuiet(),
+  openFiles: (files, index) => { state.compare = true; state.view = files; openDetail(index); },
+});
 
 function fillFilters() {
   const folders = [...new Set(state.files.map((f) => f.dir.split('/')[0]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
@@ -268,14 +282,15 @@ const cards = new Map(); // path -> element
 let observer;
 
 function render() {
-  state.view = applyFilters();
+  const view = applyFilters();
+  if (!state.compare) state.view = view; // sonst zeigt die Detailansicht gerade eine Dubletten-Gruppe
   const grid = $('#grid');
   observer?.disconnect();
-  thumbQueue.length = 0;
+  thumbQueue.splice(0, Infinity, ...thumbQueue.filter((c) => !c.classList.contains('card')));
   observer = new IntersectionObserver(onIntersect, { root: $('#main'), rootMargin: '300px' });
   const frag = document.createDocumentFragment();
   const keep = new Map();
-  state.view.forEach((f, i) => {
+  view.forEach((f, i) => {
     let card = cards.get(f.path);
     if (!card || card.dataset.sig !== sig(f)) card = makeCard(f);
     card.dataset.index = i;
@@ -287,9 +302,9 @@ function render() {
   keep.forEach((v, k) => cards.set(k, v));
   grid.replaceChildren(frag);
   const total = state.files.length;
-  $('#count').textContent = state.view.length === total
+  $('#count').textContent = view.length === total
     ? `${total} Dateien`
-    : `${state.view.length} von ${total} Dateien`;
+    : `${view.length} von ${total} Dateien`;
   if (state.info?.library && !total && !state.scanning) {
     grid.replaceChildren(el('div', { class: 'welcome' },
       el('h1', {}, 'Keine 3D-Druckdateien gefunden'),
@@ -443,6 +458,11 @@ function closeDetail() {
   loadAbort?.abort();
   viewer?.clear();
   state.current = -1;
+  if (state.compare) {
+    state.compare = false;
+    state.view = applyFilters();
+    if (dupes.open) dupes.render(); // Notizen, Tags … können sich geändert haben
+  }
 }
 
 let viewerStats = null;
@@ -643,6 +663,7 @@ async function useLibrary(path) {
     await api('/api/library', { method: 'POST', json: { path } });
     $('#picker').classList.add('hidden');
     cards.clear();
+    dupes.reset();
     await loadState();
     await loadFiles();
     toast('Speicherort: ' + state.info.library);
@@ -729,8 +750,10 @@ function bind() {
     } catch (err) { toast(err.message, true); }
   };
 
+  $('#dupesBtn').onclick = () => dupes.toggle();
+
   let searchTimer;
-  $('#search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); });
+  $('#search').addEventListener('input', () => { if (dupes.open) dupes.toggle(false); clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); });
 
   const p = state.prefs;
   document.querySelectorAll('#kindFilter .chip').forEach((b) => {
@@ -811,6 +834,7 @@ function bind() {
       if (!$('#settings').classList.contains('hidden')) $('#settings').classList.add('hidden');
       else if (!$('#picker').classList.contains('hidden')) $('#picker').classList.add('hidden');
       else if (!$('#detail').classList.contains('hidden')) closeDetail();
+      else if (dupes.open) dupes.toggle(false);
       return;
     }
     if (typing) return;

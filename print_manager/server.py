@@ -232,6 +232,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                     "/api/thumb": self.api_thumb_get,
                     "/api/details": self.api_details,
                     "/api/browse": self.api_browse,
+                    "/api/duplicates": self.api_duplicates,
+                    "/api/trash": self.api_trash,
                 }.get(route)
                 if handler:
                     return handler()
@@ -255,6 +257,10 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/open": self.api_open,
                 "/api/shutdown": self.api_shutdown,
                 "/api/settings": self.api_settings,
+                "/api/duplicates/ignore": self.api_duplicates_ignore,
+                "/api/duplicates/discard": self.api_duplicates_discard,
+                "/api/trash/restore": self.api_trash_restore,
+                "/api/trash/reveal": self.api_trash_reveal,
             }.get(route)
             try:
                 if handler:
@@ -476,6 +482,74 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             if full is None:
                 return
             err = open_with_system(full, reveal=bool(self._param("reveal")))
+            if err:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, err)
+            self._json({"ok": True})
+
+        # ---------------------------------------------------------- Dubletten (M3)
+        def api_duplicates(self):
+            lib = self._library()
+            if lib is None:
+                return
+            groups = [{k: g[k] for k in ("kind", "files", "ignored")} for g in lib.duplicates()]
+            self._json({"groups": groups, "scanning": lib.scanning})
+
+        def _path_list(self, value):
+            if not isinstance(value, list) or not value or not all(isinstance(v, str) for v in value):
+                raise ValueError("Liste von Pfaden erwartet")
+            return value
+
+        def _json_object(self):
+            data = self._read_json()
+            if not isinstance(data, dict):
+                raise ValueError("JSON-Objekt erwartet")
+            return data
+
+        def api_duplicates_ignore(self):
+            lib = self._library()
+            if lib is None:
+                return
+            data = self._json_object()
+            try:
+                lib.ignore_duplicates(self._path_list(data.get("paths")), bool(data.get("ignored", True)))
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Speichern nicht möglich: %s" % exc)
+            self._json({"ok": True})
+
+        def api_duplicates_discard(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            lib = self._library()
+            if lib is None:
+                return
+            data = self._json_object()
+            self._json(lib.discard_duplicates(str(data.get("keep") or ""), self._path_list(data.get("remove"))))
+
+        def api_trash(self):
+            lib = self._library()
+            if lib is None:
+                return
+            self._json({"entries": lib.trash.entries(), "folder": str(lib.trash.dir)})
+
+        def api_trash_restore(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            lib = self._library()
+            if lib is None:
+                return
+            restored = lib.restore_trash(str(self._json_object().get("id") or ""))
+            lib.scan()  # wertet nur die zurückgeholten Dateien neu aus
+            self._json({"restored": [{"path": new, "from": old} for old, new in restored]})
+
+        def api_trash_reveal(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            lib = self._library()
+            if lib is None:
+                return
+            if not lib.trash.dir.is_dir():
+                raise ValueError("Der Papierkorb ist leer.")
+            err = open_with_system(lib.trash.dir)
             if err:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, err)
             self._json({"ok": True})
