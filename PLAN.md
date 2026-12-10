@@ -1,13 +1,13 @@
 # print-manager – Ausbauplan
 
-Repo: `belshina/print-manager`. Stand: 10.12.2026, M1 bis M3 umgesetzt, M4 als Pull Request.
+Repo: `belshina/print-manager`. Stand: 10.12.2026, M1 bis M4 umgesetzt, M5 als Pull Request.
 Regeln und Arbeitsweise stehen in `CLAUDE.md`.
 Der Print Manager deckt einen großen Teil von „Teil A – druckarchiv" aus `claude/3d-druck/PLAN.md` ab; dieser Plan beschreibt den weiteren Ausbau.
 
 ## Ziel
 
 Dateien schnell finden, Dubletten erkennen (erledigt). Jetzt: festhalten, wie etwas gedruckt wurde (M4),
-und vor dem Druck beurteilen, ob ein Modell Stützen braucht (M5).
+und vor dem Druck beurteilen, ob ein Modell Stützen braucht (M5, umgesetzt).
 
 ## Meilensteine
 
@@ -101,7 +101,7 @@ Umgesetzt am 10.12.2026 (`print_manager/history.py`, `static/js/history.js`), Ab
 - **Offen:** Wird ein zusammengeführter Eintrag gelöscht und danach die Dublette zurückgeholt, fehlen dort
   die Fotos (sie liegen im Foto-Papierkorb).
 
-### M5 – Überhang-Ampel
+### M5 – Überhang-Ampel (umgesetzt)
 
 Umschalter im Viewer, der stützbedürftige Flächen rot färbt.
 
@@ -121,6 +121,18 @@ Umschalter im Viewer, der stützbedürftige Flächen rot färbt.
 **Abnahme:** Tests mit einfachen Körpern: Würfel (nichts rot), Kegel auf der Spitze je nach Winkel, T-Form
 (Unterseite rot, Auflage nicht). STL und 3MF desselben Modells liefern dasselbe. Bei 1 Mio. Dreiecken bleibt
 der Regler bedienbar.
+
+Umgesetzt am 10.12.2026 (`static/js/overhang.js`, Anbindung in `models.js`), Abnahme in
+`tests/test_overhang.py` (Rechnung, mit Node.js) und `tools/check_overhang.py` (echter Viewer).
+- Ein eigenes Netz in Weltkoordinaten ohne Index; der Grenzwinkel ist ein Shader-Parameter. Der Regler
+  ändert also nur eine Zahl, die rote Fläche wird höchstens einmal je Bild neu gezählt.
+  Gemessen bei 1 Mio. Dreiecken: Einschalten gut 0,1–0,5 s, Zählung je Reglerschritt 3 ms.
+- Rot erst **über** dem Grenzwinkel (0,01° Spielraum), damit 45°-Fasen bei 45° grau bleiben.
+- Gespiegelte Transformationen: Determinante < 0, dann Umlaufrichtung tauschen. Netze, die insgesamt
+  nach innen zeigen (falsch exportiert), erscheinen falsch: Oberseiten rot. Nicht abgefangen.
+- Zusätzlich: Anzeige der roten Fläche in cm² und Prozent, Knopf „Von unten“, Grenzwinkel wird gemerkt.
+- Nebenbei bemerkt: `box_mesh` in `tests/test_index.py` erzeugt nach innen zeigende Dreiecke (für Maße
+  und Dubletten egal), `test_overhang.py` dreht sie deshalb um.
 
 ### Später
 
@@ -147,4 +159,4 @@ Fremde Dateien sind nicht vertrauenswürdig: Größenlimits beim Entpacken von 3
 > Setze dann Meilenstein M4 (Druckhistorie mit Foto) um, nach den Vorgaben und der Abnahme im Plan.
 > Lege einen Pull Request gegen `main` an, merge ihn nicht und halte danach an.
 
-Für M5 eine neue Sitzung starten, sobald M4 gemergt ist, und im Prompt M4 durch M5 ersetzen.
+Für den nächsten Schritt aus „Später“ erst mit King klären, was als Nächstes kommt.

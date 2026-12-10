@@ -39,6 +39,7 @@ ansteht, steht in `PLAN.md`, die Bedienung in `README.md`, Installation und Upda
 | `print_manager/server.py` | HTTP-API |
 | `static/js/app.js`, `dupes.js` | Oberfläche, Dubletten-Ansicht |
 | `static/js/models.js` | Laden und Anzeigen der 3D-Modelle |
+| `static/js/overhang.js` | Überhang-Ampel: Winkel je Dreieck, ohne three.js |
 
 Der Index (`~/.cache/print-manager/`) ist jederzeit neu erzeugbar. Neue Spalten: `INDEX_VERSION` erhöhen.
 Alles, was der Benutzer eingibt, gehört in den Ordner `.print-manager` der Sammlung, nie in den Index.
@@ -48,6 +49,7 @@ Alles, was der Benutzer eingibt, gehört in den Ordner `.print-manager` der Samm
 ```sh
 python3 -m unittest discover -s tests     # muss immer durchlaufen
 python3 tools/check_dupes_ui.py           # Dubletten-Ansicht im Browser, braucht Playwright
+python3 tools/check_overhang.py           # Überhang-Ampel im Browser, braucht Playwright
 python3 tools/compare_viewer_dims.py      # Maße Server gegen Viewer, braucht Node.js und Playwright
 ```
 

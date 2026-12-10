@@ -7,6 +7,7 @@ import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 import { AMFLoader } from 'three/addons/loaders/AMFLoader.js';
 import { GCodeLoader } from 'three/addons/loaders/GCodeLoader.js';
 import { unzipSync, strFromU8 } from 'three/addons/libs/fflate.module.js';
+import { analyzeOverhang, overhangStats, OVERHANG_DEFAULT, OVERHANG_EPS } from './overhang.js';
 
 export const MODEL_COLOR = 0x4f8cff;
 const Z_UP = new Set(['stl', '3mf', 'amf', 'ply']);
@@ -298,12 +299,12 @@ function addLights(scene) {
   scene.add(fill);
 }
 
-function frameCamera(camera, object, controls) {
+function frameCamera(camera, object, controls, fromBelow = false) {
   const box = visibleBox(object);
   const sphere = box.getBoundingSphere(new THREE.Sphere());
   const r = Math.max(sphere.radius, 0.001);
   const dist = r / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.05;
-  const dir = new THREE.Vector3(1, 0.85, 1.25).normalize();
+  const dir = new THREE.Vector3(1, fromBelow ? -0.85 : 0.85, 1.25).normalize();
   camera.position.copy(sphere.center).addScaledVector(dir, dist);
   camera.near = dist / 100;
   camera.far = dist * 100;
@@ -314,6 +315,71 @@ function frameCamera(camera, object, controls) {
     controls.update();
   }
   return r;
+}
+
+// ------------------------------------------------------------------ Überhang-Ampel
+const OVERHANG_RED = 0xdc2626;
+const OVERHANG_BASE = 0xb8bec8;
+
+// Alle Dreiecksnetze unterhalb von root, mit Transformation relativ zu root.
+// Ergebnis der Rechnung: Y oben, Millimeter, wie auf der Bauplatte im Viewer.
+function overhangParts(root) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const parts = [];
+  root.traverse((c) => {
+    if (!c.isMesh || c.userData.overhang) return;
+    const g = c.geometry;
+    const pos = g?.attributes?.position;
+    if (!pos || !pos.count) return;
+    if (!g.index && pos.count % 3) return;
+    let position = pos.array;
+    if (pos.isInterleavedBufferAttribute || pos.itemSize !== 3) {
+      position = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        position[i * 3] = pos.getX(i); position[i * 3 + 1] = pos.getY(i); position[i * 3 + 2] = pos.getZ(i);
+      }
+    }
+    const m = inv.clone().multiply(c.matrixWorld);
+    parts.push({ position, index: g.index ? g.index.array : null, matrix: m.elements });
+  });
+  return parts;
+}
+
+function overhangMaterial(limit) {
+  const mat = new THREE.MeshStandardMaterial({
+    color: OVERHANG_BASE, roughness: 0.7, metalness: 0, side: THREE.DoubleSide, flatShading: true,
+  });
+  const red = new THREE.Color(OVERHANG_RED);
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.overhangLimit = limit;
+    shader.uniforms.overhangColor = { value: red };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float overhang;\nvarying float vOverhang;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOverhang = overhang;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float overhangLimit;\nuniform vec3 overhangColor;\nvarying float vOverhang;')
+      .replace('#include <color_fragment>',
+        // Leuchtanteil, damit die Unterseite auch ohne Licht von unten kräftig rot bleibt
+        `#include <color_fragment>\nif (vOverhang > overhangLimit + ${OVERHANG_EPS.toFixed(4)}) {\n`
+        + '  diffuseColor.rgb = overhangColor;\n  totalEmissiveRadiance += overhangColor * 0.45;\n}');
+  };
+  mat.customProgramCacheKey = () => 'overhang';
+  return mat;
+}
+
+function buildOverhangMesh(root, limit) {
+  const result = analyzeOverhang(overhangParts(root));
+  const n = result.triangles;
+  const perVertex = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) perVertex[i * 3] = perVertex[i * 3 + 1] = perVertex[i * 3 + 2] = result.angles[i];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(result.positions, 3));
+  g.setAttribute('overhang', new THREE.BufferAttribute(perVertex, 1));
+  const mesh = new THREE.Mesh(g, overhangMaterial(limit));
+  mesh.userData.overhang = true;
+  mesh.visible = false;
+  return { mesh, result };
 }
 
 // ------------------------------------------------------------------ Vorschaubilder
@@ -355,6 +421,9 @@ export class Viewer {
     this.grid = null;
     this.wireframe = false;
     this.showTravel = false;
+    this.overhang = false;
+    this._overhang = null;
+    this._overhangLimit = { value: OVERHANG_DEFAULT };
     this._ro = new ResizeObserver(() => this.resize());
     this._ro.observe(container);
     this._raf = null;
@@ -376,6 +445,7 @@ export class Viewer {
   }
 
   clear() {
+    this._overhang = null; // Netz hängt am Objekt und wird mit ihm freigegeben
     if (this.object) {
       this.scene.remove(this.object);
       disposeObject(this.object);
@@ -404,17 +474,49 @@ export class Viewer {
     this.grid.material.opacity = 0.35;
     this.scene.add(this.grid);
     this.applyWireframe();
+    this.applyOverhang();
     this.resetView();
   }
 
-  resetView() {
-    if (this.object) frameCamera(this.camera, this.object, this.controls);
+  resetView(fromBelow = false) {
+    if (this.object) frameCamera(this.camera, this.object, this.controls, fromBelow);
   }
 
   setWireframe(on) { this.wireframe = on; this.applyWireframe(); }
 
   applyWireframe() {
     this.object?.traverse((c) => { if (c.isMesh) c.material.wireframe = this.wireframe; });
+  }
+
+  // Ampel nur für Dreiecksnetze, nicht für G-Code und Punktwolken
+  canOverhang() {
+    if (!this.object || this.object.userData.isGcode) return false;
+    let mesh = false;
+    this.object.traverse((c) => { if (c.isMesh && !c.userData.overhang) mesh = true; });
+    return mesh;
+  }
+
+  setOverhang(on) { this.overhang = on; this.applyOverhang(); }
+
+  applyOverhang() {
+    const on = this.overhang && this.canOverhang();
+    if (on && !this._overhang) {
+      this._overhang = buildOverhangMesh(this.object, this._overhangLimit);
+      this.object.add(this._overhang.mesh);
+      this._overhang.mesh.material.wireframe = this.wireframe;
+    }
+    if (!this._overhang) return;
+    this.object.traverse((c) => {
+      if (c.isMesh) c.visible = c.userData.overhang ? on : !on;
+    });
+  }
+
+  setOverhangLimit(deg) { this._overhangLimit.value = deg; }
+
+  // Rote Dreiecke und Flächen (mm²) für den aktuellen Grenzwinkel, null ohne Ampel
+  overhangStats() {
+    if (!this._overhang || !this.overhang) return null;
+    return overhangStats(this._overhang.result, this._overhangLimit.value);
   }
 
   setTravel(on) {
@@ -431,9 +533,14 @@ export class Viewer {
     });
   }
 
+  // Das Vorschaubild zeigt immer die normale Ansicht, auch wenn die Ampel an ist
   screenshot() {
+    const overhang = this.overhang;
+    if (overhang) this.setOverhang(false);
     this.renderer.render(this.scene, this.camera);
-    return this.renderer.domElement.toDataURL('image/png');
+    const url = this.renderer.domElement.toDataURL('image/png');
+    if (overhang) this.setOverhang(true);
+    return url;
   }
 
   dispose() {
