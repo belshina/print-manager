@@ -1,0 +1,55 @@
+# Print Manager – Regeln für Claude Code
+
+Lokale Web-App (Linux), die eine Sammlung von 3D-Druckdateien durchsuchbar macht. Was als Nächstes
+ansteht, steht in `PLAN.md`, die Bedienung in `README.md`, Installation und Updates in `INSTALL.md`.
+
+## Arbeitsweise
+
+- **Ein Meilenstein je Sitzung.** Danach anhalten.
+- Eigener Branch, Pull Request gegen `main`. **Nie selbst mergen:** King testet den PR zuerst mit
+  `test.sh` an einer Kopie seiner Sammlung und mergt dann selbst. Korrekturen kommen in denselben Branch.
+- Die PR-Beschreibung nennt: was neu ist, was geprüft wurde, was offen ist und worauf King beim
+  Testen achten soll.
+- Oberfläche, Doku, Commits und Antworten auf Deutsch. Befehle für King in **fish** (CachyOS).
+- README und `PLAN.md` gehören zum Meilenstein, nicht in einen späteren PR.
+
+## Feste Regeln
+
+- **Der Inhalt von Druckdateien wird nie verändert.** Nichts wird endgültig gelöscht: Aussortiertes
+  kommt nach `.print-manager/papierkorb/` und lässt sich samt Notizen zurückholen.
+- **Notizen gehen nie verloren.** `library.json` muss auch nach einem Update lesbar bleiben. Ändert sich
+  das Format, vor dem ersten Schreiben eine Sicherung daneben ablegen.
+- Keine externen Python-Pakete, Python 3.8+. Im Browser nur das mitgelieferte three.js, kein Build-Schritt,
+  nichts aus dem Internet nachladen.
+- Fremde Dateien sind nicht vertrauenswürdig: Größenlimits, keine Pfade aus Dateien oder Anfragen
+  ungeprüft verwenden, eine defekte Datei bricht nie den ganzen Lauf ab.
+- Der Server lauscht nur auf `127.0.0.1`. `--host 0.0.0.0` ist ohne Passwort offen und darf nicht
+  Voraussetzung für eine Funktion werden.
+- Was Dateien verschiebt oder Programme startet, nur für lokale Aufrufe (`_client_is_local()`).
+- Das Repo ist öffentlich: keine echten Druckdateien, Fotos, Notizen oder privaten Pfade committen.
+
+## Aufbau
+
+| Datei | Aufgabe |
+|---|---|
+| `print_manager/library.py` | Dateiliste, Notizen (`library.json`), Verschieben und Zurückholen |
+| `print_manager/index.py`, `geometry.py` | Auswertung je Datei, SQLite-Index im Cache |
+| `print_manager/finder.py` | Suche und Maßfilter |
+| `print_manager/duplicates.py` | Dubletten, Papierkorb |
+| `print_manager/server.py` | HTTP-API |
+| `static/js/app.js`, `dupes.js` | Oberfläche, Dubletten-Ansicht |
+| `static/js/models.js` | Laden und Anzeigen der 3D-Modelle |
+
+Der Index (`~/.cache/print-manager/`) ist jederzeit neu erzeugbar. Neue Spalten: `INDEX_VERSION` erhöhen.
+Alles, was der Benutzer eingibt, gehört in den Ordner `.print-manager` der Sammlung, nie in den Index.
+
+## Prüfen
+
+```sh
+python3 -m unittest discover -s tests     # muss immer durchlaufen
+python3 tools/check_dupes_ui.py           # Dubletten-Ansicht im Browser, braucht Playwright
+python3 tools/compare_viewer_dims.py      # Maße Server gegen Viewer, braucht Node.js und Playwright
+```
+
+Änderungen an der Oberfläche im echten Browser durchklicken und Screenshots ansehen: hell, dunkel und
+schmal (420 px). `node --check` allein genügt nicht.
