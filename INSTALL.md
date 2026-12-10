@@ -5,7 +5,8 @@ andere Arch-Systeme, alles andere ist auf jeder Distribution gleich. Alle Befehl
 fish-Shell; wo bash oder zsh etwas anderes brauchen, steht es dabei.
 
 Der Print Manager wird nur für den aktuellen Benutzer installiert, root-Rechte sind nicht nötig.
-Deine Druckdateien werden nur gelesen, nie verändert.
+Der Inhalt deiner Druckdateien wird nie verändert. Verschoben werden Dateien nur, wenn du sie in der
+Dubletten-Ansicht selbst in den Papierkorb legst.
 
 ## 1. Voraussetzungen prüfen
 
@@ -71,7 +72,7 @@ Notizen, Bewertungen, Tags und Einstellungen bleiben erhalten.
 
 ## Daten sichern
 
-Wichtig ist nur diese eine Datei im Ordner der Druckdateien:
+Wichtig ist vor allem diese Datei im Ordner der Druckdateien:
 
 ```
 <Druckordner>/.print-manager/library.json
@@ -79,6 +80,10 @@ Wichtig ist nur diese eine Datei im Ordner der Druckdateien:
 
 Sie enthält Notizen, Bewertungen und Tags. Der Ordner `.print-manager` ist versteckt: Beim Sichern
 oder Synchronisieren darauf achten, dass versteckte Dateien mitgenommen werden.
+
+Daneben liegen `dubletten.json` (als „Kein Duplikat“ markierte Gruppen) und der Ordner `papierkorb`
+mit aussortierten Dateien. Er wird nie automatisch geleert: Was du nicht mehr brauchst, löschst du
+dort selbst.
 
 Ist der Druckordner schreibgeschützt, liegt die Datei stattdessen unter
 `~/.local/share/print-manager/libraries/`.

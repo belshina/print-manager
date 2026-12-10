@@ -257,6 +257,39 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 }
 .toast.error { background: #b42318; }
 
+.toast button { margin-left: 12px; padding: 2px 10px; background: transparent; color: inherit; border-color: rgba(255, 255, 255, .5); }
+
+/* Dubletten (M3) */
+.toolbar.dupes-open { display: none; }
+.dupes { display: flex; flex-direction: column; gap: 16px; }
+.dupes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.dupes-head .chips { flex-wrap: wrap; }
+.dupes-empty { color: var(--muted); text-align: center; margin: 10vh 0; }
+.dupe-group { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); }
+.dupe-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.dupe-title .sub { word-break: normal; flex: 1; min-width: 200px; font-size: 13px; }
+.kind { font-weight: 700; }
+.kind.identical::before, .kind.shape::before, .kind.scaled::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; background: var(--ok); }
+.kind.shape::before { background: var(--star); }
+.kind.scaled::before { background: var(--muted); }
+.dupe-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 260px)); gap: 12px; }
+.dupe { border: 2px solid var(--border); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
+.dupe.keep { border-color: var(--accent); }
+.dupe.goes .thumb, .dupe.goes .body { opacity: .5; }
+.dupe .thumb { border: 0; border-radius: 0; padding: 0; width: 100%; white-space: normal; }
+.dupe .badge.fact { top: auto; bottom: 8px; text-transform: none; }
+.dupe .body { padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; flex: 1; }
+.dupe .name { font-weight: 600; overflow-wrap: anywhere; }
+.dupe .dims { color: var(--muted); font-size: 12px; }
+.dupe .tags { display: flex; gap: 4px; flex-wrap: wrap; }
+.dupe .tag { padding: 0 8px; }
+.dupe-note { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6em; overflow: auto; }
+.dupe-actions { padding: 0 10px 10px; }
+.dupe-actions button { width: 100%; }
+.dupe-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.trash-entry { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.trash-entry ul { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+
 @media (max-width: 900px) {
   .detail { grid-template-columns: 1fr; grid-template-rows: 50vh auto; overflow: auto; }
   .side { border-left: 0; border-top: 1px solid var(--border); }

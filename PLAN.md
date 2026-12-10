@@ -17,7 +17,7 @@ Dateien schnell finden und Dubletten erkennen. Danach: Druckhistorie mit Foto un
 
 ## Meilensteine
 
-### M1 – Index
+### M1 – Index (umgesetzt)
 Beim Scan jede Datei einmal auswerten und das Ergebnis speichern. Nur neue oder geänderte Dateien (Größe + Änderungszeit) neu berechnen.
 
 - Je Datei: SHA-1, Maße, Volumen, Oberfläche, Dreieckszahl, Objektzahl, 3MF-Metadaten
@@ -27,14 +27,14 @@ Beim Scan jede Datei einmal auswerten und das Ergebnis speichern. Nur neue oder 
 
 **Abnahme:** Zweiter Scan ohne Änderungen berechnet keine Datei neu.
 
-### M2 – Finden
+### M2 – Finden (umgesetzt)
 - Suche zusätzlich in Titel, Designer, Beschreibung
 - Maßfilter „passt in L × B × H" (Ausrichtung egal: sortierte Kanten vergleichen)
 - Markierung „zu groß für P1S" (256 × 256 × 256 mm, Wert einstellbar)
 
 **Abnahme:** Ein Modell mit nichtssagendem Dateinamen wird über Designer oder Maße gefunden.
 
-### M3 – Dubletten
+### M3 – Dubletten (umgesetzt)
 
 | Stufe | Merkmal | Anzeige |
 |---|---|---|
@@ -42,12 +42,13 @@ Beim Scan jede Datei einmal auswerten und das Ergebnis speichern. Nur neue oder 
 | 2 | gleiches Volumen, gleiche Oberfläche, gleiche Dreieckszahl (kleine Toleranz) | „gleiche Form" |
 | 3 | gleiche Proportionen, andere Größe | „andere Größe" (optional) |
 
-Stufe 2 wurde am 09.12.2026 mit synthetischen STL-Dateien getestet:
-- Gedrehtes, verschobenes Modell mit anderer Dreiecksreihenfolge: erkannt, obwohl der Datei-Hash abweicht
-- 5 % größeres Modell: korrekt unterschieden
-- 1 Mio. Dreiecke: rund 0,4 s in reinem Python (Cloud-Rechner, Laptop kann abweichen)
-- **Grenze:** Gespiegelte Teile (linker/rechter Halter) liefern dieselben Werte. Stufe 2 ist deshalb immer nur ein Verdacht.
-- Noch nicht getestet: echte Sammlung, STL gegen 3MF (Rundung), neu vernetzte oder reparierte Modelle (andere Dreieckszahl)
+Umgesetzt am 10.12.2026 (`print_manager/duplicates.py`). Toleranz für Stufe 2: 0,001 % bei Volumen
+und Oberfläche. Gemessen an Testkörpern: Rundung beim Export macht bis etwa 0,0003 % aus, eine um
+0,05 mm geänderte Stelle an einem 50-mm-Teil gut 0,003 %.
+- Erkannt: gedreht, verschoben, ASCII- statt Binär-STL, STL gegen 3MF
+- **Grenze:** Gespiegelte Teile liefern dieselben Werte, deshalb ist Stufe 2 immer nur ein Verdacht
+- Nicht erkannt: neu vernetzte oder reparierte Modelle, Einzelteile in einer 3MF mit mehreren Objekten
+- **Offen:** Test mit der echten Sammlung, danach Toleranz prüfen
 
 Oberfläche: Ansicht „Dubletten" mit Gruppen, Vorschaubilder nebeneinander, Pfad, Datum, Notizen.
 Aktionen: „Das behalten" führt Notizen, Tags und Bewertung zusammen und verschiebt die übrigen Dateien nach `.print-manager/papierkorb/`; „Kein Duplikat" merkt sich die Entscheidung. Nie automatisch, nie endgültig löschen.
