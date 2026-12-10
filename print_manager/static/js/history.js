@@ -9,7 +9,7 @@ const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-export const photoUrl = (name) => '/api/photo?name=' + encodeURIComponent(name);
+export const photoUrl = (name, trash = false) => '/api/photo?name=' + encodeURIComponent(name) + (trash ? '&trash=1' : '');
 export const fmtPrintDate = (d) => (d
   ? new Date(d + 'T00:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })
   : 'ohne Datum');
@@ -32,6 +32,19 @@ async function toJpeg(file) {
   return blob;
 }
 
+// Gelöschter Druckeintrag oder entferntes Foto in einer Zeile (auch für den Papierkorb der Dubletten-Ansicht)
+export function describeRemoved(r, prints = []) {
+  if (r.kind === 'print') {
+    const e = r.entry;
+    return ['Druck vom ' + fmtPrintDate(e.date), e.material, e.result,
+      e.photos.length ? (e.photos.length === 1 ? '1 Foto' : `${e.photos.length} Fotos`) : ''].filter(Boolean).join(' · ');
+  }
+  const entry = prints.find((p) => p.id === r.entry_id);
+  return entry ? 'Foto aus dem Druck vom ' + fmtPrintDate(entry.date) : 'Foto';
+}
+export const fmtRemovedTime = (t) => (t
+  ? 'entfernt am ' + new Date(t).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '');
+
 const imageFiles = (list) => [...(list || [])].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|gif|bmp)$/i.test(f.name));
 
 export class PrintHistory {
@@ -42,6 +55,7 @@ export class PrintHistory {
     this.dropPhotos = new Set(); // vorhandene Fotos, die beim Speichern wegkommen
     this.busy = false;
     this.gallery = { photos: [], index: 0, caption: '' };
+    this.removed = { path: null, items: [] }; // Gelöschtes dieser Datei, zum Zurückholen
     const { $ } = ui;
     $('#hAdd').onclick = () => this.openForm(null);
     $('#hCancel').onclick = () => this.closeForm();
@@ -103,11 +117,78 @@ export class PrintHistory {
     });
     $('#hList').replaceChildren(...(items.length ? items
       : [el('li', { class: 'history-empty' }, 'Noch nicht gedruckt.')]));
+    this.renderRemoved(f);
   }
 
   reset(f) {
     this.closeForm();
+    this.removed = { path: f.path, items: [] };
+    this.ui.$('#hRemoved').open = false;
     this.render(f);
+    this.loadRemoved(f);
+  }
+
+  async loadRemoved(f) {
+    try {
+      const res = await this.ui.api('/api/prints/removed?path=' + encodeURIComponent(f.path));
+      this.setRemoved(f, res.removed);
+    } catch (err) {
+      // Nicht wichtig genug für eine Meldung; die Liste bleibt dann leer
+    }
+  }
+
+  setRemoved(f, items) {
+    if (!items) return;
+    this.removed = { path: f.path, items };
+    if (this.ui.currentFile() === f) this.renderRemoved(f);
+  }
+
+  // Gelöschte Einträge und entfernte Fotos dieser Datei, aufklappbar unter der Historie
+  renderRemoved(f) {
+    const { $, el } = this.ui;
+    const items = this.removed.path === f.path ? this.removed.items : [];
+    $('#hRemoved').classList.toggle('hidden', !items.length);
+    if (!items.length) return;
+    const nPrints = items.filter((r) => r.kind === 'print').length;
+    const nPhotos = items.length - nPrints;
+    $('#hRemovedSum').textContent = 'Papierkorb: ' + [
+      nPrints ? (nPrints === 1 ? '1 gelöschter Eintrag' : `${nPrints} gelöschte Einträge`) : '',
+      nPhotos ? (nPhotos === 1 ? '1 entferntes Foto' : `${nPhotos} entfernte Fotos`) : '',
+    ].filter(Boolean).join(', ');
+    const local = this.canPhoto();
+    $('#hRemovedHint').textContent = local ? '' : 'Zurückholen geht nur am Rechner, auf dem der Print Manager läuft.';
+    $('#hRemovedList').replaceChildren(...items.map((r) => el('li', { 'data-removed': r.id },
+      el('div', { class: 'h-main' },
+        el('div', {}, describeRemoved(r, f.meta.prints || [])),
+        r.kind === 'print' && r.entry.note ? el('div', { class: 'h-notes' }, r.entry.note) : null,
+        el('div', { class: 'sub' }, fmtRemovedTime(r.time)),
+        r.blocked ? el('div', { class: 'sub' }, r.blocked) : null,
+        r.photos.length ? el('div', { class: 'h-photos' }, r.photos.map((p) => el('span', { class: 'photo' },
+          el('img', { src: photoUrl(p.name, true), alt: 'Foto im Papierkorb', loading: 'lazy',
+            onerror: (e) => e.target.replaceWith('fehlt') })))) : null),
+      local ? el('div', { class: 'h-tools' },
+        el('button', { title: 'Wieder in die Druckhistorie übernehmen', disabled: !!r.blocked,
+          onclick: () => this.restore(f, [r.id]) }, 'Zurückholen')) : null)));
+  }
+
+  async restore(f, ids) {
+    if (this.busy) return;
+    this.busy = true;
+    let done = 0;
+    try {
+      for (const id of ids) {
+        const res = await this.ui.api('/api/prints/restore', { method: 'POST', json: { id } });
+        this.ui.applyMeta(f, res.meta, res.materials);
+        this.setRemoved(f, res.removed);
+        done++;
+      }
+      this.ui.toast('Zurückgeholt');
+    } catch (err) {
+      this.ui.toast('Zurückholen fehlgeschlagen: ' + err.message, true);
+      if (done) this.loadRemoved(f);
+    } finally {
+      this.busy = false;
+    }
   }
 
   openForm(entry) {
@@ -189,12 +270,19 @@ export class PrintHistory {
       this.ui.applyMeta(f, res.meta, res.materials);
       const id = res.id;
       this.closeForm();
+      const dropped = [];
       for (const name of drop) {
         const r = await api(`/api/prints/photo?path=${encodeURIComponent(f.path)}&id=${encodeURIComponent(id)}&remove=${encodeURIComponent(name)}`, { method: 'POST' });
         this.ui.applyMeta(f, r.meta);
+        this.setRemoved(f, r.removed);
+        const rec = (r.removed || []).find((x) => x.kind === 'photo' && x.photos[0]?.name === name);
+        if (rec) dropped.push(rec.id);
       }
       if (files.length) await this.upload(f, id, files);
-      else toast(drop.length ? 'Gespeichert, Foto im Papierkorb' : 'Druck gespeichert');
+      else if (dropped.length) {
+        toast(dropped.length === 1 ? 'Gespeichert, Foto im Papierkorb' : `Gespeichert, ${dropped.length} Fotos im Papierkorb`,
+          false, { label: 'Rückgängig', action: () => this.restore(f, dropped) });
+      } else toast('Druck gespeichert');
     } catch (err) {
       toast('Speichern fehlgeschlagen: ' + err.message, true);
     } finally {
@@ -229,7 +317,7 @@ export class PrintHistory {
   }
 
   async remove(entry) {
-    const what = fmtPrintDate(entry.date) + (entry.photos.length ? `, Fotos kommen in den Papierkorb` : '');
+    const what = fmtPrintDate(entry.date) + (entry.photos.length ? ', Fotos kommen mit in den Papierkorb' : '');
     if (!confirm(`Druckeintrag löschen (${what})?`)) return;
     const f = this.ui.currentFile();
     try {
@@ -237,6 +325,10 @@ export class PrintHistory {
         { method: 'POST', json: { id: entry.id, delete: true } });
       if (this.editing === entry.id) this.closeForm();
       this.ui.applyMeta(f, res.meta, res.materials);
+      this.setRemoved(f, res.removed);
+      const rec = (res.removed || []).find((x) => x.kind === 'print' && x.entry.id === entry.id);
+      this.ui.toast('Druckeintrag gelöscht', false,
+        rec && this.canPhoto() ? { label: 'Rückgängig', action: () => this.restore(f, [rec.id]) } : null);
     } catch (err) {
       this.ui.toast('Löschen fehlgeschlagen: ' + err.message, true);
     }

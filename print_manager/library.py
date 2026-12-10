@@ -17,8 +17,8 @@ from pathlib import Path
 
 from .config import atomic_write_text, cache_dir, data_dir
 from .duplicates import DuplicateError, Ignored, Trash, find_groups, free_name, merge_meta, move_file
-from .history import (LEGACY_ID, MAX_ENTRIES, MAX_PHOTOS, HistoryError, Photos, blank_print, is_plain,
-                      last_printed, new_id, normalize_fields, normalize_prints, prints_of, sorted_prints)
+from .history import (LEGACY_ID, MAX_ENTRIES, MAX_PHOTOS, REMOVED_ID, HistoryError, Photos, Removed, blank_print,
+                      is_plain, last_printed, new_id, normalize_fields, normalize_prints, prints_of, sorted_prints)
 from .index import Index, public_fields
 
 # Endung -> (Typ, im Browser als 3D darstellbar)
@@ -113,9 +113,13 @@ class Library:
         # entfernte Fotos in den Papierkorb
         if self.meta_path.name == META_FILENAME:
             self.photos = Photos(self.meta_path.with_name("fotos"), self.trash.dir / "fotos")
+            removed_log = self.trash.dir / "druckhistorie.json"
         else:
             folder = self.meta_path.with_name(self.meta_path.stem + "-fotos")
             self.photos = Photos(folder, folder / "papierkorb")
+            removed_log = folder / "papierkorb.json"
+        # Gelöschte Druckeinträge und entfernte Fotos, damit sie sich zurückholen lassen
+        self.removed_log = Removed(removed_log)
         self._disk_version = 0
         self.walk_count = 0
         self._lock = threading.RLock()
@@ -282,15 +286,24 @@ class Library:
         return self._prints_change(rel, change)
 
     def delete_print(self, rel: str, entry_id: str) -> dict:
-        removed = []
+        with self._lock:
+            self._load_meta()
+            entry = self._find(prints_of(self._meta.get(rel, {})), entry_id)
+            # Protokoll zuerst: Bricht das Speichern ab, ist der Eintrag noch da (der Datensatz dann überzählig)
+            record = self.removed_log.add({"kind": "print", "path": rel, "hash": self._meta[rel].get("hash"),
+                                           "entry": entry})
 
-        def change(prints):
-            removed.append(self._find(prints, entry_id))
-            return [e for e in prints if e["id"] != entry_id]
-        meta = self._prints_change(rel, change)
-        for name in removed[0]["photos"]:
-            self._discard_photo(name)
-        return meta
+            def change(prints):
+                self._find(prints, entry_id)
+                return [e for e in prints if e["id"] != entry_id]
+            try:
+                meta = self._prints_change(rel, change)
+            except Exception:
+                self.removed_log.drop(record)
+                raise
+            for name in entry["photos"]:
+                self._discard_photo(name)
+            return meta
 
     def add_print_photo(self, rel: str, entry_id: str, data: bytes) -> dict:
         with self._lock:
@@ -313,15 +326,26 @@ class Library:
             raise
 
     def remove_print_photo(self, rel: str, entry_id: str, name: str) -> dict:
-        def change(prints):
-            e = self._find(prints, entry_id)
-            if name not in e["photos"]:
+        with self._lock:
+            self._load_meta()
+            if name not in self._find(prints_of(self._meta.get(rel, {})), entry_id)["photos"]:
                 raise HistoryError("Dieses Foto gehört nicht zu dem Eintrag.")
-            e["photos"] = [p for p in e["photos"] if p != name]
-            return prints
-        meta = self._prints_change(rel, change)
-        self._discard_photo(name)
-        return meta
+            record = self.removed_log.add({"kind": "photo", "path": rel, "hash": self._meta[rel].get("hash"),
+                                           "entry_id": entry_id, "photo": name})
+
+            def change(prints):
+                e = self._find(prints, entry_id)
+                if name not in e["photos"]:
+                    raise HistoryError("Dieses Foto gehört nicht zu dem Eintrag.")
+                e["photos"] = [p for p in e["photos"] if p != name]
+                return prints
+            try:
+                meta = self._prints_change(rel, change)
+            except Exception:
+                self.removed_log.drop(record)
+                raise
+            self._discard_photo(name)
+            return meta
 
     def _discard_photo(self, name) -> None:
         """Foto in den Papierkorb, sofern kein anderer Eintrag (z. B. nach Zusammenführen) darauf verweist."""
@@ -330,6 +354,145 @@ class Library:
                 if any(name in e["photos"] for e in prints_of(entry)):
                     return
             self.photos.discard(name)
+
+    def _revive_photos(self, meta) -> None:
+        """Fotos, auf die zurückgeholte Notizen verweisen, aus dem Foto-Papierkorb holen."""
+        for e in prints_of(meta or {}):
+            for name in e["photos"]:
+                try:
+                    self.photos.restore(name)
+                except OSError:
+                    pass  # Foto bleibt im Papierkorb, der Eintrag zeigt „fehlt“
+
+    # ------------------------------------------------------------ Zurückholen (Lücke aus M4)
+    def _file_exists(self, rel: str) -> bool:
+        try:
+            return self.resolve(rel).is_file()
+        except (ValueError, PermissionError, DuplicateError):
+            return False
+
+    def _removed_target(self, rec: dict, by_hash: dict = None):
+        """Datei, zu der ein Datensatz jetzt gehört, oder None. by_hash: Inhalts-Hash -> Pfad (_hashes())."""
+        if rec["kind"] == "photo":
+            # Der Eintrag kann umgezogen sein, z. B. beim Zusammenführen von Dubletten
+            def has_entry(rel):
+                return any(e["id"] == rec["entry_id"] for e in prints_of(self._meta.get(rel, {})))
+            if has_entry(rec["path"]) and self._file_exists(rec["path"]):
+                return rec["path"]
+            return next((rel for rel in sorted(self._meta) if has_entry(rel) and self._file_exists(rel)), None)
+        if self._file_exists(rec["path"]):
+            return rec["path"]
+        if rec["hash"]:  # umbenannt oder verschoben
+            rel = (self._hashes() if by_hash is None else by_hash).get(rec["hash"])
+            return rel if rel and self._file_exists(rel) else None
+        return None
+
+    def _hashes(self) -> dict:
+        """Inhalts-Hash -> Pfad für die eingelesenen Dateien (aus Notizen und Index)."""
+        out = {}
+        for rel, row in sorted(self._current_rows().items(), reverse=True):
+            if row["sha1"]:
+                out[row["sha1"]] = rel
+        for rel in sorted(self._meta, reverse=True):
+            if self._meta[rel].get("hash") and rel in self._files:
+                out[self._meta[rel]["hash"]] = rel
+        return out
+
+    def removed(self, rel: str = None) -> list:
+        """Gelöschte Druckeinträge und entfernte Fotos, neueste zuerst; mit rel nur die dieser Datei."""
+        with self._lock:
+            self._load_meta()
+            out, by_hash = [], None
+            for rec in reversed(self.removed_log.load()):
+                if rec["kind"] == "print" and by_hash is None and not self._file_exists(rec["path"]):
+                    by_hash = self._hashes()
+                target = self._removed_target(rec, by_hash)
+                # Ohne Ziel erscheint der Datensatz bei seinem alten Pfad (mit Hinweis)
+                if rel is not None and rel != (target or rec["path"]):
+                    continue
+                item = {k: rec[k] for k in ("id", "kind", "time", "path")}
+                item["target"] = target
+                if rec["kind"] == "print":
+                    item["entry"] = rec["entry"]
+                    photos = rec["entry"]["photos"]
+                else:
+                    item["entry_id"] = rec["entry_id"]
+                    photos = [rec["photo"]]
+                item["photos"] = [{"name": n, "trash": self.photos.in_trash(n)} for n in photos]
+                if target is None:
+                    item["blocked"] = ("Der Druckeintrag zu diesem Foto ist gelöscht. Erst den Eintrag zurückholen."
+                                       if rec["kind"] == "photo" else
+                                       "Die Datei gibt es hier nicht mehr. Erst die Datei zurückholen.")
+                out.append(item)
+            return out
+
+    def restore_removed(self, record_id: str) -> tuple:
+        """Gelöschten Druckeintrag oder entferntes Foto zurückholen. Liefert (Pfad, Metadaten)."""
+        if not isinstance(record_id, str) or not REMOVED_ID.match(record_id):
+            raise HistoryError("Unbekannter Papierkorb-Eintrag")
+        with self._lock:
+            self._load_meta()
+            rec = self.removed_log.get(record_id)
+            rel = self._removed_target(rec)
+            if rel is None:
+                raise HistoryError("Der Druckeintrag zu diesem Foto ist gelöscht – erst den Eintrag zurückholen."
+                                   if rec["kind"] == "photo" else
+                                   "%s gibt es nicht mehr – erst die Datei zurückholen oder den Ordner neu einlesen."
+                                   % rec["path"])
+            if rec["kind"] == "photo":
+                return rel, self._restore_photo(rec, rel)
+            return rel, self._restore_print(rec, rel)
+
+    def _restore_print(self, rec: dict, rel: str) -> dict:
+        entry = rec["entry"]
+        if any(e["id"] == entry["id"] for e in prints_of(self._meta.get(rel, {}))):
+            self.removed_log.drop(rec["id"])  # schon wieder da, z. B. von Hand
+            return self._meta_view(rel)
+        revived = []
+        for name in entry["photos"]:
+            was_there = self.photos.path(name).is_file()
+            if self.photos.restore(name) and not was_there:
+                revived.append(name)
+        entry = dict(entry, photos=[n for n in entry["photos"] if self.photos.path(n).is_file()])
+
+        def change(prints):
+            if any(e["id"] == entry["id"] for e in prints):
+                return prints
+            if not is_plain(entry):
+                prints = [e for e in prints if not (e["id"] == LEGACY_ID and is_plain(e))]
+            return prints + [entry]
+        try:
+            meta = self._prints_change(rel, change)
+        except Exception:
+            for name in revived:
+                self.photos.discard(name)
+            raise
+        self.removed_log.drop(rec["id"])
+        return meta
+
+    def _restore_photo(self, rec: dict, rel: str) -> dict:
+        name = rec["photo"]
+        entry = self._find(prints_of(self._meta.get(rel, {})), rec["entry_id"])
+        if name not in entry["photos"] and len(entry["photos"]) >= MAX_PHOTOS:
+            raise HistoryError("Höchstens %d Fotos je Eintrag" % MAX_PHOTOS)
+        was_there = self.photos.path(name).is_file()
+        if not self.photos.restore(name):
+            self.removed_log.drop(rec["id"])
+            raise HistoryError("Das Foto liegt nicht mehr im Papierkorb.")
+
+        def change(prints):
+            e = self._find(prints, rec["entry_id"])
+            if name not in e["photos"]:
+                e["photos"] = e["photos"] + [name]
+            return prints
+        try:
+            meta = self._prints_change(rel, change)
+        except Exception:
+            if not was_there:
+                self.photos.discard(name)
+            raise
+        self.removed_log.drop(rec["id"])
+        return meta
 
     def materials(self) -> list:
         with self._lock:
@@ -554,6 +717,9 @@ class Library:
                     rel = target.relative_to(self.root).as_posix()
                     if f.get("meta"):
                         self._meta[rel] = f["meta"]
+                        # Fotos, die nach dem Zusammenführen mit einem gelöschten Eintrag in den
+                        # Papierkorb kamen, gehören wieder zur zurückgeholten Datei
+                        self._revive_photos(f["meta"])
                     restored.append((f["path"], rel))
             except OSError as exc:
                 raise DuplicateError("Wiederherstellen nicht vollständig möglich: %s" % exc)
@@ -564,6 +730,7 @@ class Library:
                         and self._meta.get(keep) == data["keep_after"]:
                     if data.get("keep_before"):
                         self._meta[keep] = data["keep_before"]
+                        self._revive_photos(data["keep_before"])
                     else:
                         self._meta.pop(keep, None)
                 if restored:

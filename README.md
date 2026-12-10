@@ -92,14 +92,22 @@ leer lassen für „unbekannt“), Material, Ergebnis, Notiz und beliebig viele 
 „📷 Fotos wählen“ oder per Hineinziehen ins Formular bzw. direkt auf einen Eintrag. Sie werden vor dem
 Hochladen auf höchstens 1600 Pixel verkleinert und als JPEG gespeichert; dabei fallen auch Bild-Metadaten
 wie der Aufnahmeort weg. Ein Klick auf ein Foto zeigt es groß (← / → blättert). ✎ bearbeitet einen
-Eintrag, auch Fotos entfernen, 🗑 löscht ihn. Entfernte Fotos landen im Papierkorb, nicht im Nichts.
+Eintrag, auch Fotos entfernen, 🗑 löscht ihn. Entfernte Fotos und gelöschte Einträge landen im
+Papierkorb, nicht im Nichts.
+
+**Zurückholen:** Direkt danach bietet die Meldung unten **Rückgängig** an. Später steht unter der
+Historie aufklappbar **Papierkorb: …** mit allem, was bei diesem Modell gelöscht oder entfernt wurde,
+jeweils mit **Zurückholen**. Ein gelöschter Eintrag kommt samt seinen Fotos zurück, auch wenn die
+Datei inzwischen umbenannt oder verschoben wurde. Ein Foto, dessen Eintrag inzwischen ebenfalls
+gelöscht ist, lässt sich erst nach dem Eintrag zurückholen. Dieselbe Liste für alle Modelle steht in
+der Dubletten-Ansicht unter **Papierkorb** („Druckeinträge und Fotos“).
 
 Die Kachel zeigt Anzahl und letztes Ergebnis („✓ 3× gedruckt · gut“). Das frühere Häkchen
 „schon gedruckt“ erscheint als Eintrag **ohne Datum**; der erste neue Eintrag ersetzt es, solange es
 keine Angaben hat. Vor dem ersten Speichern im neuen Format legt der Print Manager einmalig eine
 Sicherung an: `.print-manager/library.vor-druckhistorie.json`.
 
-Fotos hochladen und entfernen geht nur am Rechner selbst. Hochladen direkt vom Handy ist
+Fotos hochladen und entfernen, Einträge löschen und Zurückholen geht nur am Rechner selbst. Hochladen direkt vom Handy ist
 zurückgestellt, bis es einen Zugriffsschutz gibt (siehe `PLAN.md`).
 
 ### Überhang-Ampel
@@ -132,7 +140,9 @@ Der Knopf **Dubletten** zeigt alle Verdachtsfälle nebeneinander:
 
 - **Das behalten** wählt die Datei, die bleibt. Die übrigen lassen sich einzeln auf „Bleibt auch“
   umstellen. Erst **… in den Papierkorb** verschiebt etwas.
-- Die Druckhistorien aller Dateien einer Gruppe werden samt Fotos zusammengeführt.
+- Die Druckhistorien aller Dateien einer Gruppe werden samt Fotos zusammengeführt. Holst du eine
+  aussortierte Datei zurück, hat sie ihre Einträge und Fotos wieder, auch wenn du einen
+  zusammengeführten Eintrag inzwischen gelöscht hast.
 - **Kein Duplikat** blendet die Gruppe aus, auch nach Umbenennen. Kommt eine weitere Kopie hinzu,
   erscheint sie wieder.
 - Ein Klick auf ein Bild öffnet die 3D-Ansicht, ← / → wechselt innerhalb der Gruppe.
@@ -160,6 +170,7 @@ print-manager [ORDNER] [--port 8765] [--no-browser] [--app] [--host 127.0.0.1]
 |---|---|
 | Notizen, Bewertungen, Tags, Druckhistorie | im Speicherort selbst: `<Ordner>/.print-manager/library.json` |
 | Fotos der Druckhistorie | `<Ordner>/.print-manager/fotos/`, entfernte in `papierkorb/fotos/` |
+| Gelöschte Druckeinträge, entfernte Fotos (zum Zurückholen) | `<Ordner>/.print-manager/papierkorb/druckhistorie.json` |
 | Ausgeblendete Dubletten | `<Ordner>/.print-manager/dubletten.json` |
 | Papierkorb | `<Ordner>/.print-manager/papierkorb/` |
 | Einstellungen | `~/.config/print-manager/config.json` |
@@ -207,6 +218,7 @@ Die Tests der Überhang-Ampel (`tests/test_overhang.py`) rechnen mit Node.js und
 ```sh
 python3 tools/check_overhang.py [ORDNER FÜR SCREENSHOTS]   # Ampel: STL gegen 3MF, 1 Mio. Dreiecke
 python3 tools/check_dupes_ui.py [ORDNER FÜR SCREENSHOTS]   # Dubletten-Ansicht
+python3 tools/check_history_ui.py [ORDNER FÜR SCREENSHOTS] # Druckhistorie: Gelöschtes zurückholen
 ```
 
 Abgleich der Server-Maße mit dem Viewer (benötigt Node.js und Playwright mit Chromium):

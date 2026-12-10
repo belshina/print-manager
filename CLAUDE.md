@@ -37,7 +37,9 @@ ansteht, steht in `PLAN.md`, die Bedienung in `README.md`, Installation und Upda
 | `print_manager/finder.py` | Suche und Maßfilter |
 | `print_manager/duplicates.py` | Dubletten, Papierkorb |
 | `print_manager/server.py` | HTTP-API |
+| `print_manager/history.py` | Druckhistorie, Fotos, Protokoll gelöschter Einträge (`Removed`) |
 | `static/js/app.js`, `dupes.js` | Oberfläche, Dubletten-Ansicht |
+| `static/js/history.js` | Druckhistorie in der Detailansicht, Zurückholen |
 | `static/js/models.js` | Laden und Anzeigen der 3D-Modelle |
 | `static/js/overhang.js` | Überhang-Ampel: Winkel je Dreieck, ohne three.js |
 
@@ -49,6 +51,7 @@ Alles, was der Benutzer eingibt, gehört in den Ordner `.print-manager` der Samm
 ```sh
 python3 -m unittest discover -s tests     # muss immer durchlaufen
 python3 tools/check_dupes_ui.py           # Dubletten-Ansicht im Browser, braucht Playwright
+python3 tools/check_history_ui.py         # Druckhistorie: Zurückholen im Browser, braucht Playwright
 python3 tools/check_overhang.py           # Überhang-Ampel im Browser, braucht Playwright
 python3 tools/compare_viewer_dims.py      # Maße Server gegen Viewer, braucht Node.js und Playwright
 ```

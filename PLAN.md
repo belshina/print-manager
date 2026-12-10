@@ -1,6 +1,6 @@
 # print-manager – Ausbauplan
 
-Repo: `belshina/print-manager`. Stand: 10.12.2026, M1 bis M4 umgesetzt, M5 als Pull Request.
+Repo: `belshina/print-manager`. Stand: 10.12.2026, M1 bis M5 umgesetzt, die zwei Lücken aus M4 als Pull Request.
 Regeln und Arbeitsweise stehen in `CLAUDE.md`.
 Der Print Manager deckt einen großen Teil von „Teil A – druckarchiv" aus `claude/3d-druck/PLAN.md` ab; dieser Plan beschreibt den weiteren Ausbau.
 
@@ -93,13 +93,39 @@ Umgesetzt am 10.12.2026 (`print_manager/history.py`, `static/js/history.js`), Ab
   wird nicht geschrieben. Lesen allein schreibt nichts, das alte Häkchen erscheint ohne Umschreiben als Eintrag
   `alt` ohne Datum.
 - Mehrere Fotos je Eintrag, höchstens 20, je Foto höchstens 10 MB. Entfernte Fotos liegen in
-  `.print-manager/papierkorb/fotos/` (ohne Zurückholen in der Oberfläche).
+  `.print-manager/papierkorb/fotos/`, Zurückholen siehe „Lücken aus M4“.
 - Text der Einträge lässt sich wie Notizen auch mit `--host 0.0.0.0` bearbeiten; Fotos hochladen und entfernen
   sowie Einträge löschen nur lokal.
 - Filter „Ergebnis“ richtet sich nach dem letzten Druck, „Material“ nach allen Drucken.
 - Nebenbei behoben: Bei schmalem Fenster war die Seite breiter als der Bildschirm (Kopfzeile, Detailansicht).
-- **Offen:** Wird ein zusammengeführter Eintrag gelöscht und danach die Dublette zurückgeholt, fehlen dort
-  die Fotos (sie liegen im Foto-Papierkorb).
+- ~~Offen: Wird ein zusammengeführter Eintrag gelöscht und danach die Dublette zurückgeholt, fehlen dort
+  die Fotos.~~ Behoben, siehe „Lücken aus M4“.
+
+#### Lücken aus M4 (umgesetzt)
+
+Nachgebessert am 10.12.2026, Abnahme in `tests/test_history.py` (`RestoreTests`,
+`test_restore_via_api_local_only`) und `tools/check_history_ui.py` (echter Browser).
+
+1. **Gelöschte Einträge und entfernte Fotos zurückholen.** Jedes Löschen und Entfernen schreibt vorher
+   einen Datensatz nach `.print-manager/papierkorb/druckhistorie.json` (bei schreibgeschütztem Ordner
+   `<kennung>-fotos/papierkorb.json`): ganzer Eintrag samt Fotonamen bzw. Foto mit Eintrags-ID, dazu
+   Pfad und Inhalts-Hash der Datei. `library.json` ändert sich dafür nicht.
+   - Oberfläche: „Rückgängig“ in der Meldung direkt danach, aufklappbar „Papierkorb: …“ unter der
+     Historie in der Detailansicht, alle Modelle im Papierkorb der Dubletten-Ansicht. Die Fotos sind dort
+     als Vorschau zu sehen (`/api/photo?trash=1`).
+   - Ziel finden: Eintrag zur alten Datei, sonst über den Hash (umbenannt). Ein Foto geht zu dem Modell,
+     das den Eintrag jetzt hat (z. B. nach Zusammenführen). Ist der Eintrag selbst gelöscht, muss er zuerst
+     zurück; die Oberfläche sperrt den Knopf und sagt das.
+   - Zurückholen nur lokal, wie Löschen. Zurückgeholte Datensätze fallen weg, die Fotodateien wandern vom
+     Papierkorb zurück nach `fotos/`. Eine defekte Protokolldatei wird als `.broken-…` gesichert;
+     Pfade und Fotonamen daraus werden geprüft.
+2. **Dublette zurückholen bringt ihre Fotos mit.** `restore_trash` holt alle Fotos, auf die die
+   zurückgeholten Notizen verweisen, aus dem Foto-Papierkorb zurück (`_revive_photos`). Der gelöschte
+   Eintrag bleibt bei der behaltenen Datei gelöscht, lässt sich dort aber ebenfalls zurückholen; beide
+   teilen sich dann das Foto.
+
+- **Grenze:** Fotos, die vor diesem Stand entfernt wurden, haben keinen Datensatz. Sie liegen weiter in
+  `papierkorb/fotos/`, erscheinen aber nicht in der Oberfläche.
 
 ### M5 – Überhang-Ampel (umgesetzt)
 
@@ -155,8 +181,9 @@ Fremde Dateien sind nicht vertrauenswürdig: Größenlimits beim Entpacken von 3
 
 ## Startprompt für Claude Code
 
-> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M3 enthält und alle Tests durchlaufen.
-> Setze dann Meilenstein M4 (Druckhistorie mit Foto) um, nach den Vorgaben und der Abnahme im Plan.
-> Lege einen Pull Request gegen `main` an, merge ihn nicht und halte danach an.
+Alle Meilensteine sind umgesetzt. Den nächsten Schritt aus „Später“ wählt King; `<Idee>` ersetzen:
 
-Für den nächsten Schritt aus „Später“ erst mit King klären, was als Nächstes kommt.
+> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M5 samt den Lücken aus M4 enthält und alle
+> Tests durchlaufen. Setze dann aus „Später“ die Idee `<Idee>` um. Kläre vorher mit mir, was in der Spalte
+> „Vorher klären“ steht, und schreibe Vorgaben und Abnahme als neuen Meilenstein in `PLAN.md`.
+> Lege einen Pull Request gegen `main` an, merge ihn nicht und halte danach an.

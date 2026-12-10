@@ -296,6 +296,8 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 .dupe-actions button { width: 100%; }
 .dupe-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .trash-entry { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.trash-head { margin: 18px 0 0; font-size: 14px; }
+.trash-entry img { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; vertical-align: middle; margin-right: 6px; }
 .trash-entry ul { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 
 /* Druckhistorie (M4) */
@@ -330,6 +332,12 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 .history-list .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .history-list .h-tools { display: flex; flex-direction: column; gap: 4px; }
 .history-list .h-tools button { padding: 2px 8px; font-size: 12px; }
+.history-removed { font-size: 13px; }
+.history-removed summary { cursor: pointer; color: var(--muted); }
+.history-removed > p { margin: 6px 0; }
+.history-removed .sub, .trash-entry .sub { word-break: normal; overflow-wrap: anywhere; }
+.history-removed .history-list li { border-style: dashed; }
+.history-removed .photo img { opacity: .75; }
 .result { display: inline-block; border-radius: 999px; padding: 0 8px; font-size: 12px; margin-left: 6px; }
 .result.r-gut { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
 .result.r-gehtso { background: color-mix(in srgb, #d97706 20%, transparent); color: #d97706; }

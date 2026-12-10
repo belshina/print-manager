@@ -219,6 +219,138 @@ class PhotoTests(Base):
         self.assertNotIn(self.root, lib.photos.trash.parents)
 
 
+class RestoreTests(Base):
+    """Lücken aus M4: Entferntes zurückholen, Fotos nach Zusammenführen und Löschen."""
+
+    def entry(self, rel, entry_id):
+        return [e for e in self.lib.get_meta(rel)["prints"] if e["id"] == entry_id][0]
+
+    def test_removed_photo_comes_back(self):
+        _, a = self.lib.add_print("halter.stl", {"date": "2026-12-01"})
+        self.lib.add_print_photo("halter.stl", a, JPEG)
+        first, second = self.photo_of(self.lib.add_print_photo("halter.stl", a, png()), a)
+        self.lib.remove_print_photo("halter.stl", a, first)
+        rec, = self.lib.removed("halter.stl")
+        self.assertEqual((rec["kind"], rec["target"], rec["photos"]), ("photo", "halter.stl",
+                                                                       [{"name": first, "trash": True}]))
+        self.assertEqual(self.lib.removed("anderes.stl"), [])
+        rel, meta = self.lib.restore_removed(rec["id"])
+        self.assertEqual((rel, self.photo_of(meta, a)), ("halter.stl", [second, first]))
+        self.assertEqual(self.listing("fotos"), sorted([first, second]))
+        self.assertEqual(self.listing("papierkorb/fotos"), [])
+        self.assertEqual(self.lib.removed(), [])
+        with self.assertRaises(HistoryError):
+            self.lib.restore_removed(rec["id"])  # nur einmal
+
+    def test_deleted_entry_comes_back_with_photos(self):
+        _, a = self.lib.add_print("halter.stl", {"date": "2026-12-01", "material": "PETG", "result": "gut",
+                                                 "note": "0,2 mm"})
+        self.lib.add_print_photo("halter.stl", a, JPEG)
+        before = self.entry("halter.stl", a)
+        self.lib.delete_print("halter.stl", a)
+        self.assertEqual(self.lib.get_meta("halter.stl")["prints"], [])
+        rec, = self.lib.removed("halter.stl")
+        self.assertEqual((rec["kind"], rec["entry"]["material"]), ("print", "PETG"))
+        _, meta = self.lib.restore_removed(rec["id"])
+        self.assertEqual(meta["prints"], [before])
+        self.assertTrue(meta["printed"])
+        self.assertEqual(self.listing("fotos"), before["photos"])
+        self.assertEqual(self.lib.removed(), [])
+
+    def test_photo_of_deleted_entry_needs_the_entry_first(self):
+        _, a = self.lib.add_print("halter.stl", {"date": "2026-12-01"})
+        self.lib.add_print_photo("halter.stl", a, JPEG)
+        first, second = self.photo_of(self.lib.add_print_photo("halter.stl", a, png()), a)
+        self.lib.remove_print_photo("halter.stl", a, first)
+        self.lib.delete_print("halter.stl", a)
+        entry_rec, photo_rec = self.lib.removed("halter.stl")  # neueste zuerst
+        self.assertEqual((entry_rec["kind"], photo_rec["kind"]), ("print", "photo"))
+        self.assertIsNone(photo_rec["target"])
+        self.assertIn("Eintrag", photo_rec["blocked"])
+        with self.assertRaises(HistoryError):
+            self.lib.restore_removed(photo_rec["id"])
+        self.lib.restore_removed(entry_rec["id"])
+        self.assertEqual(self.entry("halter.stl", a)["photos"], [second])
+        _, meta = self.lib.restore_removed(photo_rec["id"])
+        self.assertEqual(self.photo_of(meta, a), [second, first])
+
+    def test_renamed_file_gets_its_entry_back(self):
+        _, a = self.lib.add_print("halter.stl", {"material": "PLA"})
+        self.lib.delete_print("halter.stl", a)
+        os.replace(self.root / "halter.stl", self.root / "wandhalter.stl")
+        self.lib.scan()
+        rec, = self.lib.removed("wandhalter.stl")
+        self.assertEqual((rec["path"], rec["target"]), ("halter.stl", "wandhalter.stl"))
+        rel, meta = self.lib.restore_removed(rec["id"])
+        self.assertEqual((rel, [e["id"] for e in meta["prints"]]), ("wandhalter.stl", [a]))
+
+    def test_gone_file_blocks_restore(self):
+        _, a = self.lib.add_print("anderes.stl", {"material": "PLA"})
+        self.lib.delete_print("anderes.stl", a)
+        (self.root / "anderes.stl").unlink()
+        self.lib.scan()
+        rec, = self.lib.removed()
+        self.assertIsNone(rec["target"])
+        self.assertEqual(self.lib.removed("anderes.stl")[0]["id"], rec["id"])  # beim alten Pfad
+        with self.assertRaises(HistoryError):
+            self.lib.restore_removed(rec["id"])
+        self.assertEqual(len(self.lib.removed()), 1)  # bleibt erhalten
+
+    def test_restored_duplicate_gets_its_photos_back(self):
+        """Zusammengeführten Eintrag löschen, dann die Dublette zurückholen: Fotos sind wieder da."""
+        write_binary_stl(self.root / "kopie.stl", *bracket())
+        self.lib.scan()
+        _, b = self.lib.add_print("kopie.stl", {"date": "2026-12-01", "material": "PETG"})
+        photo, = self.photo_of(self.lib.add_print_photo("kopie.stl", b, JPEG), b)
+        before = self.lib.get_meta("kopie.stl")
+        res = self.lib.discard_duplicates("halter.stl", ["kopie.stl"])
+        self.lib.delete_print("halter.stl", b)
+        self.assertEqual(self.listing("fotos"), [])
+        self.lib.restore_trash(res["id"])
+        self.lib.scan()
+        self.assertEqual(self.lib.get_meta("kopie.stl")["prints"], before["prints"])
+        self.assertEqual(self.listing("fotos"), [photo])
+        self.assertEqual(self.listing("papierkorb/fotos"), [])
+        self.assertEqual(self.lib.get_meta("halter.stl")["prints"], [])  # dort bleibt er gelöscht
+        # Der gelöschte Eintrag lässt sich trotzdem auch bei halter.stl zurückholen, das Foto teilen sich beide
+        rec, = self.lib.removed("halter.stl")
+        _, meta = self.lib.restore_removed(rec["id"])
+        self.assertEqual(self.photo_of(meta, b), [photo])
+        self.assertEqual(self.listing("fotos"), [photo])
+
+    def test_photo_removed_before_merge_follows_its_entry(self):
+        write_binary_stl(self.root / "kopie.stl", *bracket())
+        self.lib.scan()
+        _, b = self.lib.add_print("kopie.stl", {"date": "2026-12-01"})
+        photo, = self.photo_of(self.lib.add_print_photo("kopie.stl", b, JPEG), b)
+        self.lib.remove_print_photo("kopie.stl", b, photo)
+        self.lib.discard_duplicates("halter.stl", ["kopie.stl"])
+        rec, = self.lib.removed("halter.stl")
+        self.assertEqual((rec["path"], rec["target"]), ("kopie.stl", "halter.stl"))
+        _, meta = self.lib.restore_removed(rec["id"])
+        self.assertEqual(self.photo_of(meta, b), [photo])
+
+    def test_broken_or_tampered_log_is_harmless(self):
+        log = self.meta_dir / "papierkorb" / "druckhistorie.json"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("{kaputt")
+        self.assertEqual(self.lib.removed(), [])
+        self.assertTrue(any(p.name.startswith("druckhistorie.json.broken-") for p in log.parent.iterdir()))
+        log.write_text(json.dumps({"version": 1, "removed": [
+            {"id": "aaaaaaaaaaaa", "kind": "photo", "path": "halter.stl", "entry_id": "alt", "photo": "../library.json"},
+            {"id": "bbbbbbbbbbbb", "kind": "print", "path": "../../etc/passwd", "hash": None,
+             "entry": {"id": "0123456789ab", "photos": ["../x.jpg"]}},
+            {"id": "../x", "kind": "print", "path": "halter.stl", "entry": {"id": "0123456789ab"}},
+            "Unsinn"]}))
+        rec, = self.lib.removed()
+        self.assertEqual((rec["id"], rec["target"], rec["entry"]["photos"]), ("bbbbbbbbbbbb", None, []))
+        with self.assertRaises(HistoryError):
+            self.lib.restore_removed("bbbbbbbbbbbb")
+        for bad in ("aaaaaaaaaaaa", "../x", "", None):
+            with self.assertRaises(HistoryError):
+                self.lib.restore_removed(bad)
+
+
 class PrintsApiTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(dir=TMP))
@@ -288,6 +420,36 @@ class PrintsApiTests(unittest.TestCase):
             self.assertEqual(self.req("/api/prints?path=a.stl", {"id": res["id"], "delete": True})[0], 403)
             self.assertEqual(self.req("/api/duplicates/discard", {"keep": "a.stl", "remove": ["b.stl"]})[0], 403)
         self.assertEqual(len(self.state.library.get_meta("a.stl")["prints"]), 2)
+
+    def test_restore_via_api_local_only(self):
+        _, res = self.req("/api/prints?path=a.stl", {"date": "2026-12-09", "material": "PLA"})
+        entry_id = res["id"]
+        _, res = self.req("/api/prints/photo?path=a.stl&id=" + entry_id, JPEG)
+        name, = res["meta"]["prints"][0]["photos"]
+        status, res = self.req("/api/prints/photo?path=a.stl&id=%s&remove=%s" % (entry_id, name), b"")
+        photo_rec = res["removed"][0]
+        self.assertEqual((photo_rec["kind"], photo_rec["photos"]), ("photo", [{"name": name, "trash": True}]))
+        self.assertEqual(self.req("/api/photo?name=" + name, raw=True)[0], 404)
+        self.assertEqual(self.req("/api/photo?trash=1&name=" + name, raw=True), (200, JPEG))
+        status, res = self.req("/api/prints?path=a.stl", {"id": entry_id, "delete": True})
+        entry_rec = res["removed"][0]
+        self.assertEqual(entry_rec["kind"], "print")
+        self.assertEqual([r["id"] for r in self.req("/api/prints/removed?path=a.stl")[1]["removed"]],
+                         [entry_rec["id"], photo_rec["id"]])
+        self.assertEqual(self.req("/api/prints/removed?path=b.stl")[1]["removed"], [])
+        self.assertEqual(len(self.req("/api/trash")[1]["prints"]), 2)
+
+        with mock.patch("print_manager.server.ipaddress.ip_address") as ip:
+            ip.return_value.is_loopback = False
+            self.assertEqual(self.req("/api/prints/restore", {"id": entry_rec["id"]})[0], 403)
+        self.assertEqual(self.req("/api/prints/restore", {"id": entry_rec["id"]}, header="")[0], 403)
+        self.assertEqual(self.req("/api/prints/restore", {"id": photo_rec["id"]})[0], 400)  # Eintrag fehlt noch
+        status, res = self.req("/api/prints/restore", {"id": entry_rec["id"]})
+        self.assertEqual((status, res["path"], res["meta"]["prints"][0]["id"]), (200, "a.stl", entry_id))
+        status, res = self.req("/api/prints/restore", {"id": photo_rec["id"]})
+        self.assertEqual((status, res["meta"]["prints"][0]["photos"], res["removed"]), (200, [name], []))
+        self.assertEqual(self.req("/api/photo?name=" + name, raw=True), (200, JPEG))
+        self.assertEqual(self.req("/api/prints/restore", {"id": photo_rec["id"]})[0], 400)  # schon zurück
 
 
 def tearDownModule():
