@@ -1,19 +1,13 @@
 # print-manager – Ausbauplan
 
-Repo: `belshina/print-manager`. Stand: 09.12.2026 (Commit `a6e2a91`).
+Repo: `belshina/print-manager`. Stand: 10.12.2026, M1 bis M3 umgesetzt.
+Regeln und Arbeitsweise stehen in `CLAUDE.md`.
 Der Print Manager deckt einen großen Teil von „Teil A – druckarchiv" aus `claude/3d-druck/PLAN.md` ab; dieser Plan beschreibt den weiteren Ausbau.
 
 ## Ziel
 
-Dateien schnell finden und Dubletten erkennen. Danach: Druckhistorie mit Foto und Überhang-Ampel.
-
-## Ausgangslage
-
-- Vorhanden: Vorschau, Notizen, Tags, Sterne, „schon gedruckt", Suche in Name/Ordner/Notiz/Tags, Wiederzuordnung verschobener Dateien per SHA-1.
-- Maße werden erst im Browser beim Öffnen der Detailansicht berechnet → nicht filterbar.
-- 3MF-Titel, Designer und Beschreibung werden ausgelesen, sind aber nicht durchsuchbar.
-- Der Datei-Hash wird nur für Dateien mit eigenen Metadaten gespeichert → keine Dublettensuche möglich.
-- ZIP-Dateien werden nicht gelistet.
+Dateien schnell finden, Dubletten erkennen (erledigt). Jetzt: festhalten, wie etwas gedruckt wurde (M4),
+und vor dem Druck beurteilen, ob ein Modell Stützen braucht (M5).
 
 ## Meilensteine
 
@@ -48,29 +42,96 @@ und Oberfläche. Gemessen an Testkörpern: Rundung beim Export macht bis etwa 0,
 - Erkannt: gedreht, verschoben, ASCII- statt Binär-STL, STL gegen 3MF
 - **Grenze:** Gespiegelte Teile liefern dieselben Werte, deshalb ist Stufe 2 immer nur ein Verdacht
 - Nicht erkannt: neu vernetzte oder reparierte Modelle, Einzelteile in einer 3MF mit mehreren Objekten
-- **Offen:** Test mit der echten Sammlung, danach Toleranz prüfen
+- Test mit der echten Sammlung am 10.12.2026: zwei Dubletten gefunden, dazu ein um 1 % skaliertes Modell
+  unter „Andere Größe". Die Toleranz bleibt so.
 
 Oberfläche: Ansicht „Dubletten" mit Gruppen, Vorschaubilder nebeneinander, Pfad, Datum, Notizen.
 Aktionen: „Das behalten" führt Notizen, Tags und Bewertung zusammen und verschiebt die übrigen Dateien nach `.print-manager/papierkorb/`; „Kein Duplikat" merkt sich die Entscheidung. Nie automatisch, nie endgültig löschen.
 
 **Abnahme:** Testgruppen für identisch, gedreht und gespiegelt; Verschieben ist rückgängig zu machen.
 
-### M4 – Druckhistorie mit Foto
-Mehrere Einträge je Modell: Datum, Material, Ergebnis, Notiz, Foto. Das bisherige Häkchen „schon gedruckt" wird als Eintrag ohne Datum übernommen. Fotos liegen im Speicherort neben `library.json`. Foto-Upload auch vom Handy.
+### M4 – Druckhistorie mit Foto (als Nächstes)
+
+Mehrere Druckeinträge je Modell statt nur „schon gedruckt".
+
+**Daten** (in `library.json`, je Datei eine Liste `prints`):
+
+| Feld | Inhalt |
+|---|---|
+| `id` | zufällig, vom Server vergeben |
+| `date` | `JJJJ-MM-TT` oder leer (unbekannt) |
+| `material` | Freitext mit Vorschlägen aus früheren Einträgen |
+| `result` | `gut`, `geht so`, `misslungen` |
+| `note` | Freitext, z. B. Schichthöhe, Temperatur |
+| `photos` | Dateinamen aus `.print-manager/fotos/` |
+
+- `printed` bleibt für Filter und Karten erhalten und ergibt sich aus den Einträgen. Ein altes Häkchen ohne
+  Eintrag wird als Eintrag ohne Datum übernommen.
+- `library.json` vor dem ersten Schreiben im neuen Format einmalig sichern.
+- **Alle Stellen anpassen, die Metadaten kennen**, sonst gehen Einträge verloren: `META_FIELDS`,
+  `normalize_meta`, `is_empty_meta`, `_meta_view` (`library.py`) und `merge_meta` (`duplicates.py`).
+  Beim Zusammenführen von Dubletten kommen alle Druckeinträge zusammen, das Zurückholen nimmt das zurück.
+
+**Fotos**
+- Auswahl per Dateidialog oder Hineinziehen. Im Browser vor dem Hochladen auf höchstens 1600 px
+  verkleinern und als JPEG speichern. Das entfernt auch Standortdaten aus Handyfotos.
+- Server: Größenlimit, Bildtyp am Inhalt prüfen (`image_mime`), Dateiname selbst vergeben.
+- Entfernte Fotos und Fotos gelöschter Einträge in den Papierkorb, nicht löschen.
+- **Hochladen direkt vom Handy ist zurückgestellt:** Dafür müsste der Server ohne Passwort im ganzen Netz
+  erreichbar sein. Erst nach einer Entscheidung zum Zugriffsschutz.
+
+**Oberfläche:** In der Detailansicht „Druck eintragen" und die Historie, neueste zuerst, Foto groß anklickbar.
+Auf der Karte Anzahl und letztes Ergebnis. Filter nach Ergebnis und Material, Sortierung „zuletzt gedruckt".
+Die Suche findet auch Material und Notizen der Einträge.
+
+**Abnahme:** Alte `library.json` mit Häkchen wird ohne Verlust übernommen. Eintrag mit Foto anlegen, ändern,
+löschen. Dublette mit Historie aussortieren und zurückholen: Alles ist wie vorher. Umbenannte Datei behält
+ihre Historie. Ungültige oder zu große Bilder werden abgelehnt.
 
 ### M5 – Überhang-Ampel
-Umschalter im Viewer: Flächen über einem einstellbaren Winkel (Standard 45°) rot einfärben, Auflagefläche ausnehmen. Gilt für die Ausrichtung in der Datei.
+
+Umschalter im Viewer, der stützbedürftige Flächen rot färbt.
+
+- **Winkel:** gemessen gegen die Senkrechte. 0° ist eine senkrechte Wand, 90° eine waagerechte Decke.
+  Rot ab einem einstellbaren Wert (Standard 45°). Die Bedeutung am Regler erklären, Slicer zählen teils
+  andersherum.
+- **Auflagefläche ausnehmen:** Dreiecke, deren drei Punkte auf der tiefsten Höhe liegen (Toleranz 0,05 mm).
+- Gilt für die Ausrichtung in der Datei, das in der Oberfläche dazuschreiben. Brücken werden nicht erkannt
+  und erscheinen ebenfalls rot.
+- **Achsen:** `models.js` dreht Z-oben-Formate (`Z_UP`) für three.js, dort zeigt Y nach oben. Deshalb mit den
+  fertig transformierten Weltkoordinaten rechnen, nicht mit den Rohdaten.
+- Normale aus den Dreieckspunkten berechnen statt aus geglätteten Vertex-Normalen. Gespiegelte
+  Transformationen in 3MF drehen die Umlaufrichtung um.
+- Wechsel zwischen Ampel, Drahtgitter und normaler Ansicht ohne Neuladen. Nicht bei G-Code und Punktwolken.
+  Das gespeicherte Vorschaubild bleibt ungefärbt.
+
+**Abnahme:** Tests mit einfachen Körpern: Würfel (nichts rot), Kegel auf der Spitze je nach Winkel, T-Form
+(Unterseite rot, Auflage nicht). STL und 3MF desselben Modells liefern dasselbe. Bei 1 Mio. Dreiecken bleibt
+der Regler bedienbar.
 
 ### Später
-ZIP-Inhalte anzeigen, Auto-Tags über Ollama, Messwerkzeug, Schnittebene, Druckkosten, Warteschlange, Verknüpfung mit `print-designer` und Homebox.
+
+Reihenfolge noch offen, jeweils erst nach Rücksprache beginnen:
+
+| Idee | Kern | Vorher klären |
+|---|---|---|
+| Messwerkzeug | zwei Punkte anklicken, Abstand ablesen | – |
+| Schnittebene | ins Innere schauen, Ebene verschieben | – |
+| Druckkosten | Gramm × Filamentpreis + Strom, Gewicht aus G-Code | Preise und Strompreis |
+| Warteschlange | „Als Nächstes drucken", nach Material sortiert | baut auf M4 auf |
+| Auto-Tags | lokales Ollama schlägt Tags vor, King bestätigt | Modell und Adresse des Servers |
+| `print-designer` | eigene Teile erscheinen automatisch, „Variante erstellen" kopiert den `/teil`-Befehl | Ablageort der Teile |
+| Homebox | Filamentbestand anzeigen, QR-Code am Teil | Zugang zur API |
+| ZIP-Inhalte | Modelle in ZIP-Dateien anzeigen | niedrige Priorität, ZIPs sind in der Sammlung extrem selten |
 
 ## Sicherheit
 
 Fremde Dateien sind nicht vertrauenswürdig: Größenlimits beim Entpacken von 3MF, robuste Fehlerbehandlung beim XML-Lesen. Verschieben von Dateien nur vom lokalen Rechner aus erlauben, wie bei den bestehenden Aktionen „Öffnen" und „Speicherort ändern".
 
-## Startprompt für Claude Code (M1 + M2)
+## Startprompt für Claude Code
 
-> Lies `PLAN.md` und die `README.md`. Setze Meilenstein M1 (Index) und danach M2 (Finden) um. Keine externen Python-Pakete, Python 3.8+ beibehalten. Originaldateien werden nie verändert.
-> Schreibe Tests für: STL binär und ASCII, 3MF mit mehreren Objekten und Transformationen, defekte Datei, unveränderter zweiter Scan, Maßfilter mit gedrehter Ausrichtung.
-> Vergleiche die serverseitig berechneten Maße mit denen, die der Viewer anzeigt.
-> Zum Schluss alle Tests ausführen, Ergebnis zeigen, README ergänzen, auf einem eigenen Branch committen. Danach anhalten, M3 folgt in einer neuen Sitzung.
+> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M3 enthält und alle Tests durchlaufen.
+> Setze dann Meilenstein M4 (Druckhistorie mit Foto) um, nach den Vorgaben und der Abnahme im Plan.
+> Lege einen Pull Request gegen `main` an, merge ihn nicht und halte danach an.
+
+Für M5 eine neue Sitzung starten, sobald M4 gemergt ist, und im Prompt M4 durch M5 ersetzen.
