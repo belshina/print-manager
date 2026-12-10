@@ -29,12 +29,33 @@ Optional:
 ## 2. Installieren
 
 ```fish
-git clone https://github.com/belshina/print-manager ~/print-manager
-cd ~/print-manager
+mkdir -p ~/Werkzeuge
+git clone https://github.com/belshina/print-manager ~/Werkzeuge/print-manager
+cd ~/Werkzeuge/print-manager
 ./install.sh
 ```
 
-Den Ordner `~/print-manager` behalten, er wird für Updates gebraucht.
+Dabei entstehen zwei Orte mit verschiedenen Aufgaben:
+
+| Ort | Aufgabe |
+|---|---|
+| `~/Werkzeuge/print-manager` | Quellordner von GitHub, nur für Installation und Updates. Bitte behalten. |
+| `~/.local/share/print-manager/app` | das installierte Programm, startet über Menü oder `print-manager`. Nichts von Hand ändern. |
+
+Druckdateien gehören in keinen der beiden Ordner, sondern in einen eigenen, etwa `~/3D-Druck`.
+
+### Umstieg vom ZIP-Download
+
+Wer das Repo bisher als ZIP heruntergeladen hat, holt es einmalig neu. Zuerst den Print Manager über
+⏻ beenden. Heißt der alte Ordner genau `print-manager`, ihn vorher umbenennen:
+
+```fish
+mv ~/Werkzeuge/print-manager ~/Werkzeuge/print-manager-alt
+```
+
+Dann wie oben klonen und `./install.sh` ausführen. Notizen und Einstellungen werden weiter gefunden,
+sie liegen nicht im Programmordner. Den alten Ordner erst löschen, wenn alles läuft und sicher keine
+eigenen Druckdateien darin liegen.
 
 ## 3. Erster Start
 
@@ -59,14 +80,14 @@ erneuter Start öffnet dann einfach wieder die Oberfläche.
 
 ## Aktualisieren
 
-1. Print Manager über ⏻ beenden. Läuft er weiter, zeigt er auch nach dem Update die alte Version.
-2. Neue Version holen und installieren:
+Print Manager über ⏻ beenden, dann:
 
 ```fish
-cd ~/print-manager
-git pull
-./install.sh
+~/Werkzeuge/print-manager/update.sh
 ```
+
+Das Skript holt die neue Version von GitHub, zeigt die Neuerungen und installiert sie. Läuft der
+Print Manager noch, bricht es mit einem Hinweis ab.
 
 Notizen, Bewertungen, Tags und Einstellungen bleiben erhalten.
 
@@ -97,8 +118,7 @@ und gehen beim Löschen verloren.
 Zuerst über ⏻ beenden, dann:
 
 ```fish
-cd ~/print-manager
-./install.sh --uninstall
+~/Werkzeuge/print-manager/install.sh --uninstall
 ```
 
 Notizen und Druckdateien bleiben erhalten. Einstellungen und Cache bei Bedarf zusätzlich löschen:
