@@ -17,6 +17,7 @@ from . import APP_NAME, __version__
 from .config import Config, cache_dir
 from .extract import embedded_thumbnail, file_details, image_mime
 from .finder import filter_files
+from .history import MAX_PHOTO, PHOTO_TYPES, HistoryError
 from .library import FILE_TYPES, Library
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -234,6 +235,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                     "/api/browse": self.api_browse,
                     "/api/duplicates": self.api_duplicates,
                     "/api/trash": self.api_trash,
+                    "/api/photo": self.api_photo_get,
                 }.get(route)
                 if handler:
                     return handler()
@@ -261,6 +263,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/duplicates/discard": self.api_duplicates_discard,
                 "/api/trash/restore": self.api_trash_restore,
                 "/api/trash/reveal": self.api_trash_reveal,
+                "/api/prints": self.api_prints,
+                "/api/prints/photo": self.api_prints_photo,
             }.get(route)
             try:
                 if handler:
@@ -311,7 +315,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             q, fit = self._param("q"), self._param("fit")
             if q or fit:
                 files = filter_files(files, q, fit)
-            self._json({"files": files, "tags": lib.all_tags(), "scanning": lib.scanning})
+            self._json({"files": files, "tags": lib.all_tags(), "materials": lib.materials(),
+                        "scanning": lib.scanning})
 
         def api_file(self):
             lib = self._library()
@@ -485,6 +490,69 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             if err:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, err)
             self._json({"ok": True})
+
+        # ---------------------------------------------------------- Druckhistorie (M4)
+        # Text der Einträge wie Notizen; Fotos hochladen oder wegräumen bewegt Dateien und ist
+        # deshalb nur am Rechner selbst möglich (Hochladen vom Handy ist zurückgestellt, PLAN.md).
+        def api_prints(self):
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            data = self._json_object()
+            entry_id = str(data.pop("id", "") or "")
+            try:
+                if not entry_id:
+                    meta, entry_id = lib.add_print(rel, data)
+                elif data.pop("delete", False):
+                    if not self._client_is_local():
+                        return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+                    meta = lib.delete_print(rel, entry_id)
+                else:
+                    meta = lib.update_print(rel, entry_id, data)
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Speichern nicht möglich: %s" % exc)
+            self._json({"meta": meta, "id": entry_id, "materials": lib.materials()})
+
+        def api_prints_photo(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            entry_id = self._param("id", "")
+            try:
+                remove = self._param("remove")
+                if remove:
+                    meta = lib.remove_print_photo(rel, entry_id, remove)
+                else:
+                    if int(self.headers.get("Content-Length") or 0) > MAX_PHOTO:
+                        raise HistoryError("Foto ist zu groß (höchstens %d MB)" % (MAX_PHOTO // (1024 * 1024)))
+                    data = self._read_body(MAX_PHOTO)
+                    if not data:
+                        raise HistoryError("Kein Foto empfangen")
+                    meta = lib.add_print_photo(rel, entry_id, data)
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Foto nicht gespeichert: %s" % exc)
+            self._json({"meta": meta})
+
+        def api_photo_get(self):
+            lib = self._library()
+            if lib is None:
+                return
+            try:
+                path = lib.photos.path(self._param("name", ""))
+                data = path.read_bytes()
+            except (HistoryError, OSError):
+                return self._error(HTTPStatus.NOT_FOUND, "Foto nicht gefunden")
+            # Fotonamen sind zufällig und werden nie wiederverwendet
+            self._send(HTTPStatus.OK, data, PHOTO_TYPES[path.suffix[1:]],
+                       {"Cache-Control": "private, max-age=31536000, immutable"})
 
         # ---------------------------------------------------------- Dubletten (M3)
         def api_duplicates(self):

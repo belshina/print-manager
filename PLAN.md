@@ -1,6 +1,6 @@
 # print-manager – Ausbauplan
 
-Repo: `belshina/print-manager`. Stand: 10.12.2026, M1 bis M3 umgesetzt.
+Repo: `belshina/print-manager`. Stand: 10.12.2026, M1 bis M3 umgesetzt, M4 als Pull Request.
 Regeln und Arbeitsweise stehen in `CLAUDE.md`.
 Der Print Manager deckt einen großen Teil von „Teil A – druckarchiv" aus `claude/3d-druck/PLAN.md` ab; dieser Plan beschreibt den weiteren Ausbau.
 
@@ -50,7 +50,7 @@ Aktionen: „Das behalten" führt Notizen, Tags und Bewertung zusammen und versc
 
 **Abnahme:** Testgruppen für identisch, gedreht und gespiegelt; Verschieben ist rückgängig zu machen.
 
-### M4 – Druckhistorie mit Foto (als Nächstes)
+### M4 – Druckhistorie mit Foto (umgesetzt)
 
 Mehrere Druckeinträge je Modell statt nur „schon gedruckt".
 
@@ -87,6 +87,19 @@ Die Suche findet auch Material und Notizen der Einträge.
 **Abnahme:** Alte `library.json` mit Häkchen wird ohne Verlust übernommen. Eintrag mit Foto anlegen, ändern,
 löschen. Dublette mit Historie aussortieren und zurückholen: Alles ist wie vorher. Umbenannte Datei behält
 ihre Historie. Ungültige oder zu große Bilder werden abgelehnt.
+
+Umgesetzt am 10.12.2026 (`print_manager/history.py`, `static/js/history.js`), Abnahme in `tests/test_history.py`.
+- `library.json` hat jetzt `version: 2`. Die Sicherung heißt `library.vor-druckhistorie.json`; scheitert sie,
+  wird nicht geschrieben. Lesen allein schreibt nichts, das alte Häkchen erscheint ohne Umschreiben als Eintrag
+  `alt` ohne Datum.
+- Mehrere Fotos je Eintrag, höchstens 20, je Foto höchstens 10 MB. Entfernte Fotos liegen in
+  `.print-manager/papierkorb/fotos/` (ohne Zurückholen in der Oberfläche).
+- Text der Einträge lässt sich wie Notizen auch mit `--host 0.0.0.0` bearbeiten; Fotos hochladen und entfernen
+  sowie Einträge löschen nur lokal.
+- Filter „Ergebnis“ richtet sich nach dem letzten Druck, „Material“ nach allen Drucken.
+- Nebenbei behoben: Bei schmalem Fenster war die Seite breiter als der Bildschirm (Kopfzeile, Detailansicht).
+- **Offen:** Wird ein zusammengeführter Eintrag gelöscht und danach die Dublette zurückgeholt, fehlen dort
+  die Fotos (sie liegen im Foto-Papierkorb).
 
 ### M5 – Überhang-Ampel
 

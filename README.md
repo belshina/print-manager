@@ -15,13 +15,16 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
 - **Eingebettete Vorschaubilder** aus 3MF (PrusaSlicer, Bambu Studio, OrcaSlicer, Cura),
   G-Code und binärem G-Code (`.bgcode`) werden direkt genutzt.
 - **Druckinfos** aus G-Code: Slicer, Druckzeit, Filamentmenge, Material, Schichthöhe, Temperaturen …
-- **Bewertung** (1–5 Sterne), **Notizen**, **Tags** und **„schon gedruckt“** pro Datei.
+- **Bewertung** (1–5 Sterne), **Notizen** und **Tags** pro Datei.
+- **Druckhistorie mit Foto**: beliebig viele Drucke je Modell mit Datum, Material, Ergebnis
+  (gut, geht so, misslungen), Notiz und Fotos.
 - **Index**: Beim Einlesen wird jede Datei einmal ausgewertet – Maße, Volumen, Oberfläche,
   Dreiecks- und Objektzahl, SHA-1 sowie Titel/Designer/Beschreibung aus 3MF. Danach werden nur
   neue oder geänderte Dateien (Größe oder Änderungszeit) neu berechnet. Fortschritt wird angezeigt;
   defekte Dateien werden mit „⚠ defekt“ und Grund markiert, ohne den Lauf abzubrechen.
-- **Suchen & Filtern** nach Name, Ordner, Notiztext, Tags sowie 3MF-Titel, -Designer und
-  -Beschreibung, nach Typ, Bewertung und Druckstatus; Sortierung nach Name, Datum, Größe oder Bewertung.
+- **Suchen & Filtern** nach Name, Ordner, Notiztext, Tags, 3MF-Titel, -Designer und
+  -Beschreibung sowie Material und Notizen der Druckhistorie, nach Typ, Bewertung, Druckstatus,
+  Ergebnis des letzten Drucks und Material; Sortierung nach Name, Datum, Größe, Bewertung oder „zuletzt gedruckt“.
 - **Maßfilter „Passt in L × B × H“**: zeigt nur Modelle, die in den angegebenen Raum passen.
   Die Ausrichtung ist egal (Drehungen um 90° werden berücksichtigt, schräges Hineinlegen nicht).
   „Drucker“ trägt den Bauraum des eigenen Druckers ein.
@@ -80,6 +83,23 @@ Alternativ per pip/pipx: `pipx install .`
 Notizen werden beim Tippen automatisch gespeichert. Mit „📷 Als Vorschau“ wird die aktuelle
 3D-Ansicht als Kachelbild übernommen.
 
+### Druckhistorie
+
+In der Detailansicht trägt **+ Druck eintragen** einen Druck ein: Datum (vorbelegt mit heute,
+leer lassen für „unbekannt“), Material, Ergebnis, Notiz und beliebig viele Fotos. Fotos kommen über
+„📷 Fotos wählen“ oder per Hineinziehen ins Formular bzw. direkt auf einen Eintrag. Sie werden vor dem
+Hochladen auf höchstens 1600 Pixel verkleinert und als JPEG gespeichert; dabei fallen auch Bild-Metadaten
+wie der Aufnahmeort weg. Ein Klick auf ein Foto zeigt es groß (← / → blättert). ✎ bearbeitet einen
+Eintrag, auch Fotos entfernen, 🗑 löscht ihn. Entfernte Fotos landen im Papierkorb, nicht im Nichts.
+
+Die Kachel zeigt Anzahl und letztes Ergebnis („✓ 3× gedruckt · gut“). Das frühere Häkchen
+„schon gedruckt“ erscheint als Eintrag **ohne Datum**; der erste neue Eintrag ersetzt es, solange es
+keine Angaben hat. Vor dem ersten Speichern im neuen Format legt der Print Manager einmalig eine
+Sicherung an: `.print-manager/library.vor-druckhistorie.json`.
+
+Fotos hochladen und entfernen geht nur am Rechner selbst. Hochladen direkt vom Handy ist
+zurückgestellt, bis es einen Zugriffsschutz gibt (siehe `PLAN.md`).
+
 ### Dubletten aufräumen
 
 Der Knopf **Dubletten** zeigt alle Verdachtsfälle nebeneinander:
@@ -92,6 +112,7 @@ Der Knopf **Dubletten** zeigt alle Verdachtsfälle nebeneinander:
 
 - **Das behalten** wählt die Datei, die bleibt. Die übrigen lassen sich einzeln auf „Bleibt auch“
   umstellen. Erst **… in den Papierkorb** verschiebt etwas.
+- Die Druckhistorien aller Dateien einer Gruppe werden samt Fotos zusammengeführt.
 - **Kein Duplikat** blendet die Gruppe aus, auch nach Umbenennen. Kommt eine weitere Kopie hinzu,
   erscheint sie wieder.
 - Ein Klick auf ein Bild öffnet die 3D-Ansicht, ← / → wechselt innerhalb der Gruppe.
@@ -117,7 +138,8 @@ print-manager [ORDNER] [--port 8765] [--no-browser] [--app] [--host 127.0.0.1]
 
 | Was | Wo |
 |---|---|
-| Notizen, Bewertungen, Tags | im Speicherort selbst: `<Ordner>/.print-manager/library.json` |
+| Notizen, Bewertungen, Tags, Druckhistorie | im Speicherort selbst: `<Ordner>/.print-manager/library.json` |
+| Fotos der Druckhistorie | `<Ordner>/.print-manager/fotos/`, entfernte in `papierkorb/fotos/` |
 | Ausgeblendete Dubletten | `<Ordner>/.print-manager/dubletten.json` |
 | Papierkorb | `<Ordner>/.print-manager/papierkorb/` |
 | Einstellungen | `~/.config/print-manager/config.json` |
@@ -128,13 +150,15 @@ Da die Notizen im Speicherort liegen, wandern sie mit, wenn der Ordner z. B. auf
 in Nextcloud/Syncthing oder auf einem USB-Stick liegt und von mehreren Rechnern genutzt wird.
 Werden Dateien verschoben oder umbenannt, ordnet der Print Manager die Notizen anhand des
 Dateiinhalts automatisch wieder zu. Ist der Ordner schreibgeschützt, landen die Notizen unter
-`~/.local/share/print-manager/libraries/`.
+`~/.local/share/print-manager/libraries/` (Fotos in `<kennung>-fotos/` daneben).
+Fotos gehören zur Datensicherung dazu, denn anders als der Index lassen sie sich nicht neu erzeugen.
 
 Der Index liegt bewusst **nicht** im Speicherort: SQLite auf NAS- oder Sync-Ordnern ist
 fehleranfällig, und der Index lässt sich jederzeit neu erzeugen. Wird die Datei gelöscht, baut
 der Print Manager sie beim nächsten Start neu auf. Der Inhalt der
 Originaldateien wird nie verändert. Verschoben werden Dateien nur, wenn du sie in der
-Dubletten-Ansicht in den Papierkorb legst; endgültig gelöscht wird nichts.
+Dubletten-Ansicht in den Papierkorb legst, und Fotos der Druckhistorie, die du entfernst.
+Endgültig gelöscht wird nichts.
 
 ### Wie die Maße berechnet werden
 
@@ -167,7 +191,7 @@ python3 tools/compare_viewer_dims.py ~/3D-Druck  # eigene Sammlung
 Aufbau: `print_manager/` enthält einen kleinen HTTP-Server (`server.py`, nur Standardbibliothek),
 die Bibliotheks-/Metadatenverwaltung (`library.py`), den SQLite-Index (`index.py`), die
 Geometrie-Auswertung in reinem Python (`geometry.py`), Suche und Maßfilter (`finder.py`),
-die Dubletten-Erkennung samt Papierkorb (`duplicates.py`) und das
+die Dubletten-Erkennung samt Papierkorb (`duplicates.py`), die Druckhistorie mit Fotos (`history.py`) und das
 Auslesen eingebetteter Vorschaubilder (`extract.py`).
 Die Oberfläche liegt in `print_manager/static/` und nutzt das mitgelieferte
 [three.js](https://threejs.org) (MIT-Lizenz, `static/vendor/three/`) – es wird also keine

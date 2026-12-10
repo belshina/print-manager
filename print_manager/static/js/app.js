@@ -1,6 +1,7 @@
 // Print Manager – Oberfläche
 import { fetchModel, ThumbnailRenderer, Viewer, disposeObject } from './models.js';
 import { Dupes } from './dupes.js';
+import { PrintHistory, fmtPrintDate } from './history.js';
 
 const $ = (sel) => document.querySelector(sel);
 const PREFS_KEY = 'print-manager.prefs';
@@ -10,10 +11,11 @@ const state = {
   files: [],
   view: [],
   tags: [],
+  materials: [],
   current: -1,
   thumbVersion: new Map(),
   prefs: Object.assign(
-    { kind: '', folder: '', rating: '0', printed: '', tag: '', sort: 'name', tile: 210, theme: 'auto', fit: ['', '', ''] },
+    { kind: '', folder: '', rating: '0', printed: '', result: '', material: '', tag: '', sort: 'name', tile: 210, theme: 'auto', fit: ['', '', ''] },
     JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'),
   ),
 };
@@ -128,6 +130,7 @@ async function loadFiles() {
   const data = await api('/api/files');
   state.files = data.files;
   state.tags = data.tags;
+  state.materials = data.materials || [];
   state.scanning = data.scanning;
   fillFilters();
   render();
@@ -178,6 +181,7 @@ async function loadFilesQuiet() {
   const data = await api('/api/files');
   state.files = data.files;
   state.tags = data.tags;
+  state.materials = data.materials || [];
   state.scanning = data.scanning;
   fillFilters();
   render();
@@ -194,12 +198,25 @@ const dupes = new Dupes({
   openFiles: (files, index) => { state.compare = true; state.view = files; openDetail(index); },
 });
 
+// M4: Druckhistorie mit Foto
+const printHistory = new PrintHistory({
+  $, el, api, toast,
+  currentFile: () => currentFile(),
+  applyMeta: (f, meta, materials) => applyMeta(f, meta, materials),
+  materials: () => state.materials,
+  local: () => !!state.info?.local,
+});
+
 function fillFilters() {
   const folders = [...new Set(state.files.map((f) => f.dir.split('/')[0]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
   const fSel = $('#folderFilter');
   fSel.replaceChildren(el('option', { value: '' }, 'Alle Ordner'),
     ...folders.map((d) => el('option', { value: d }, d)));
   fSel.value = folders.includes(state.prefs.folder) ? state.prefs.folder : '';
+  const mSel = $('#materialFilter');
+  mSel.replaceChildren(el('option', { value: '' }, 'Jedes Material'),
+    ...state.materials.map((m) => el('option', { value: m }, m)));
+  mSel.value = state.materials.includes(state.prefs.material) ? state.prefs.material : '';
   const tSel = $('#tagFilter');
   tSel.replaceChildren(el('option', { value: '' }, 'Alle Tags'),
     ...state.tags.map((t) => el('option', { value: t }, '# ' + t)));
@@ -211,7 +228,8 @@ function fillFilters() {
 // M2 – gleiche Logik wie print_manager/finder.py
 function searchText(f) {
   const m = f.meta, x = f.index || {};
-  return [f.path, m.notes, m.tags.join(' '), x.title, x.designer, x.description]
+  return [f.path, m.notes, m.tags.join(' '), x.title, x.designer, x.description,
+    ...(m.prints || []).flatMap((e) => [e.material, e.note])]
     .filter(Boolean).join(' ').toLowerCase();
 }
 
@@ -239,6 +257,9 @@ function updatePrinterLabels() {
   if (pr) $('#toobigOpt').textContent = 'Zu groß für ' + pr.name;
 }
 
+// Sortierschlüssel „zuletzt gedruckt“: Datum, dann gedruckt ohne Datum, dann nie gedruckt
+const printedKey = (f) => f.meta.last_printed || (f.meta.printed ? '0' : '');
+
 function applyFilters() {
   const p = state.prefs;
   const fitBox = parseBox(p.fit || []);
@@ -256,6 +277,8 @@ function applyFilters() {
     if (p.printed === 'toobig' && !tooBig(f)) return false;
     if (fitBox && !fitsIn(f.index?.dims, fitBox)) return false;
     if (p.tag && !m.tags.some((t) => t.toLowerCase() === p.tag.toLowerCase())) return false;
+    if (p.result && lastResult(m) !== p.result) return false;
+    if (p.material && !m.prints.some((e) => e.material.toLowerCase() === p.material.toLowerCase())) return false;
     if (q.length) {
       const hay = searchText(f);
       if (!q.every((w) => hay.includes(w))) return false;
@@ -270,6 +293,7 @@ function applyFilters() {
     if (key === 'name') r = coll.compare(a.name, b.name);
     else if (key === 'path') r = coll.compare(a.path, b.path);
     else if (key === 'rating') r = a.meta.rating - b.meta.rating;
+    else if (key === 'printed') r = printedKey(a).localeCompare(printedKey(b)); // nie gedruckt ganz hinten
     else r = a[key] - b[key];
     if (desc) r = -r;
     return r || coll.compare(a.name, b.name);
@@ -312,7 +336,23 @@ function render() {
   }
 }
 
-const sig = (f) => [f.index ? f.index.status + (f.index.dims || []).join() : '-', state.info?.printer ? Object.values(state.info.printer).join() : '', f.mtime, f.size, f.meta.rating, f.meta.printed, f.meta.notes.length, f.meta.tags.join(','), state.thumbVersion.get(f.path) || 0].join('|');
+const sig = (f) => [f.index ? f.index.status + (f.index.dims || []).join() : '-', state.info?.printer ? Object.values(state.info.printer).join() : '', f.mtime, f.size, f.meta.rating, (f.meta.prints || []).map((e) => e.id + e.result + (e.date || '')).join(), f.meta.notes.length, f.meta.tags.join(','), state.thumbVersion.get(f.path) || 0].join('|');
+
+// M4: Ergebnis des letzten Drucks (Einträge kommen neueste zuerst)
+const lastResult = (m) => (m.prints && m.prints[0] ? m.prints[0].result : '');
+
+function printedTitle(m) {
+  const failed = m.prints.filter((e) => e.result === 'misslungen').length;
+  return [m.prints.length + '× gedruckt', m.last_printed && 'zuletzt am ' + fmtPrintDate(m.last_printed),
+    lastResult(m) && 'Ergebnis: ' + lastResult(m), failed && failed + '× misslungen'].filter(Boolean).join(', ');
+}
+
+function printedBadge(m) {
+  const n = m.prints.length;
+  const res = lastResult(m);
+  return el('span', { class: 'badge printed' + (res === 'misslungen' ? ' bad' : res === 'geht so' ? ' meh' : ''), title: printedTitle(m) },
+    (n > 1 ? `✓ ${n}× gedruckt` : '✓ gedruckt') + (res ? ' · ' + res : ''));
+}
 
 function placeholder(f, text) {
   return el('div', { class: 'ph' }, el('b', {}, f.ext.toUpperCase()), text || '');
@@ -322,7 +362,7 @@ function makeCard(f) {
   const m = f.meta;
   const thumb = el('div', { class: 'thumb' }, el('div', { class: 'spinner' }),
     el('span', { class: 'badge' }, f.ext),
-    m.printed ? el('span', { class: 'badge printed', title: 'Schon gedruckt' }, '✓ gedruckt') : null,
+    m.printed ? printedBadge(m) : null,
     tooBig(f) ? el('span', { class: 'badge toobig', title: `Passt in keiner Ausrichtung in den Bauraum des ${state.info.printer.name}` }, 'zu groß für ' + state.info.printer.name) : null,
     f.index?.status === 'error' ? el('span', { class: 'badge broken', title: f.index.error }, '⚠ defekt') : null);
   const card = el('div', { class: 'card', tabindex: '0', title: f.path },
@@ -443,6 +483,7 @@ async function openDetail(index) {
   $('#downloadBtn').href = fileUrl(f, '&download=1');
   $('#openBtn').disabled = $('#revealBtn').disabled = !state.info.local;
   $('#savedHint').textContent = '';
+  printHistory.reset(f);
   renderMeta(f);
   state.lastDetails = {};
   renderInfo(f, null, {});
@@ -570,7 +611,7 @@ function renderMeta(f) {
     role: 'radio', 'aria-checked': String(i === m.rating),
     onclick: () => saveMeta(f, { rating: m.rating === i ? 0 : i }),
   }, '★')));
-  $('#dPrinted').checked = !!m.printed;
+  printHistory.render(f);
   if (pendingNotes === null) $('#dNotes').value = m.notes;
   renderTags(f);
 }
@@ -588,24 +629,28 @@ function renderTags(f) {
 async function saveMeta(f, changes) {
   try {
     const res = await api('/api/meta?path=' + enc(f.path), { method: 'POST', json: changes });
-    f.meta = res.meta;
     state.tags = res.tags;
-    if (currentFile() === f) {
-      renderMeta(f);
-      $('#savedHint').textContent = 'gespeichert ✓';
-    }
-    const card = cards.get(f.path);
-    if (card) {
-      const fresh = makeCard(f);
-      fresh.dataset.index = card.dataset.index;
-      const imgEl = card.querySelector('.thumb img');
-      if (imgEl) setThumbImage(fresh, imgEl.src); else observer.observe(fresh);
-      card.replaceWith(fresh);
-      cards.set(f.path, fresh);
-    }
+    applyMeta(f, res.meta);
+    if (currentFile() === f) $('#savedHint').textContent = 'gespeichert ✓';
     if ('tags' in changes) fillFilters();
   } catch (err) {
     toast('Speichern fehlgeschlagen: ' + err.message, true);
+  }
+}
+
+// Neue Metadaten einer Datei übernehmen: Detailansicht und Kachel auffrischen
+function applyMeta(f, meta, materials) {
+  f.meta = meta;
+  if (materials) { state.materials = materials; fillFilters(); }
+  if (currentFile() === f) renderMeta(f);
+  const card = cards.get(f.path);
+  if (card) {
+    const fresh = makeCard(f);
+    fresh.dataset.index = card.dataset.index;
+    const imgEl = card.querySelector('.thumb img');
+    if (imgEl) setThumbImage(fresh, imgEl.src); else observer.observe(fresh);
+    card.replaceWith(fresh);
+    cards.set(f.path, fresh);
   }
 }
 
@@ -764,7 +809,7 @@ function bind() {
       savePrefs(); render();
     };
   });
-  for (const [id, key] of [['#folderFilter', 'folder'], ['#ratingFilter', 'rating'], ['#printedFilter', 'printed'], ['#tagFilter', 'tag'], ['#sortBy', 'sort']]) {
+  for (const [id, key] of [['#folderFilter', 'folder'], ['#ratingFilter', 'rating'], ['#printedFilter', 'printed'], ['#tagFilter', 'tag'], ['#resultFilter', 'result'], ['#materialFilter', 'material'], ['#sortBy', 'sort']]) {
     const sel = $(id);
     sel.value = p[key];
     sel.onchange = () => { p[key] = sel.value; savePrefs(); render(); };
@@ -783,7 +828,6 @@ function bind() {
   $('#detail').addEventListener('mousedown', (e) => { if (e.target.id === 'detail') closeDetail(); });
   $('#prevBtn').onclick = () => openDetail(state.current - 1);
   $('#nextBtn').onclick = () => openDetail(state.current + 1);
-  $('#dPrinted').onchange = (e) => saveMeta(currentFile(), { printed: e.target.checked });
   $('#dNotes').addEventListener('input', scheduleNotes);
   $('#dNotes').addEventListener('blur', flushNotes);
   $('#dTags').addEventListener('keydown', (e) => {
@@ -831,13 +875,20 @@ function bind() {
   document.addEventListener('keydown', (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
     if (e.key === 'Escape') {
-      if (!$('#settings').classList.contains('hidden')) $('#settings').classList.add('hidden');
+      if (printHistory.photoOpen) printHistory.closePhoto();
+      else if (printHistory.formOpen && !$('#detail').classList.contains('hidden')) printHistory.closeForm();
+      else if (!$('#settings').classList.contains('hidden')) $('#settings').classList.add('hidden');
       else if (!$('#picker').classList.contains('hidden')) $('#picker').classList.add('hidden');
       else if (!$('#detail').classList.contains('hidden')) closeDetail();
       else if (dupes.open) dupes.toggle(false);
       return;
     }
     if (typing) return;
+    if (printHistory.photoOpen) {
+      if (e.key === 'ArrowLeft') printHistory.stepPhoto(-1);
+      else if (e.key === 'ArrowRight') printHistory.stepPhoto(1);
+      return;
+    }
     if (!$('#detail').classList.contains('hidden')) {
       if (e.key === 'ArrowLeft') openDetail(state.current - 1);
       else if (e.key === 'ArrowRight') openDetail(state.current + 1);

@@ -86,12 +86,20 @@
       <button id="fitPrinter" class="mini" title="Bauraum des Druckers eintragen">Drucker</button>
       <button id="fitClear" class="mini" title="Maßfilter löschen">✕</button>
     </div>
+    <select id="resultFilter" title="Ergebnis des letzten Drucks">
+      <option value="">Jedes Ergebnis</option>
+      <option value="gut">Zuletzt gut</option>
+      <option value="geht so">Zuletzt geht so</option>
+      <option value="misslungen">Zuletzt misslungen</option>
+    </select>
+    <select id="materialFilter" title="Material (in einem der Drucke)"><option value="">Jedes Material</option></select>
     <select id="tagFilter" title="Tag"><option value="">Alle Tags</option></select>
     <select id="sortBy" title="Sortierung">
       <option value="name">Name A–Z</option>
       <option value="-mtime">Neueste zuerst</option>
       <option value="mtime">Älteste zuerst</option>
       <option value="-rating">Beste Bewertung</option>
+      <option value="-printed">Zuletzt gedruckt</option>
       <option value="-size">Größte zuerst</option>
       <option value="path">Ordner</option>
     </select>
@@ -148,7 +156,40 @@
 
         <div class="rating big" id="dRating" role="radiogroup" aria-label="Bewertung"></div>
 
-        <label class="check"><input type="checkbox" id="dPrinted"> Schon gedruckt</label>
+        <section class="history" aria-labelledby="hTitle">
+          <div class="history-head">
+            <h3 id="hTitle">Druckhistorie <span class="sub" id="hCount"></span></h3>
+            <button id="hAdd" class="mini" title="Neuen Druck mit Datum, Material, Ergebnis und Foto eintragen">+ Druck eintragen</button>
+          </div>
+          <form id="hForm" class="history-form hidden">
+            <div class="history-row">
+              <label>Datum <input id="hDate" type="date"></label>
+              <label>Material <input id="hMaterial" list="materialList" maxlength="60" placeholder="z. B. PETG schwarz"></label>
+            </div>
+            <label>Ergebnis
+              <select id="hResult">
+                <option value="">–</option>
+                <option value="gut">gut</option>
+                <option value="geht so">geht so</option>
+                <option value="misslungen">misslungen</option>
+              </select>
+            </label>
+            <label>Notiz <textarea id="hNotes" rows="2" placeholder="z. B. Stützen, Temperatur, was beim nächsten Mal anders"></textarea></label>
+            <div class="history-photo" id="hPhotoBox">
+              <div class="photo-row">
+                <label class="button">📷 Fotos wählen<input id="hPhoto" type="file" accept="image/*" multiple hidden></label>
+                <span class="sub" id="hPhotoInfo"></span>
+              </div>
+              <div class="photo-list" id="hPhotoList"></div>
+            </div>
+            <div class="history-buttons">
+              <button type="button" id="hCancel">Abbrechen</button>
+              <button type="submit" class="primary" id="hSave">Speichern</button>
+            </div>
+          </form>
+          <ul id="hList" class="history-list"></ul>
+          <datalist id="materialList"></datalist>
+        </section>
 
         <div class="field">
           <label for="dTags">Tags</label>
@@ -224,6 +265,15 @@
         <button class="primary" type="submit">Speichern</button>
       </div>
     </form>
+  </div>
+
+  <!-- Foto der Druckhistorie -->
+  <div id="photoView" class="modal photo-view hidden" role="dialog" aria-modal="true" aria-label="Foto">
+    <img id="photoImg" alt="">
+    <div class="photo-caption" id="photoCaption"></div>
+    <button class="icon-btn" id="photoClose" title="Schließen (Esc)">✕</button>
+    <button class="nav prev" id="photoPrev" title="Vorheriges Foto (←)">‹</button>
+    <button class="nav next" id="photoNext" title="Nächstes Foto (→)">›</button>
   </div>
 
   <div id="toast" class="toast hidden"></div>

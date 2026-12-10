@@ -22,6 +22,7 @@ from collections import Counter
 from pathlib import Path
 
 from .config import atomic_write_text
+from .history import merge_prints, prints_of
 
 # Relative Toleranz für Volumen und Oberfläche. Gemessen an Testkörpern: Rundung
 # beim Export (32-Bit-Zahlen in STL, Text in 3MF) macht bis etwa 3e-6 aus, ein um
@@ -161,14 +162,16 @@ def _annotate(group, rows):
 
 
 def merge_meta(keep, others):
-    """Notizen, Tags, Bewertung und Druckstatus zusammenführen.
+    """Notizen, Tags, Bewertung und Druckhistorie zusammenführen.
 
     others: Liste von (Pfad, Metadaten). Eine vorhandene Bewertung der
     behaltenen Datei hat Vorrang, sonst zählt die beste der übrigen.
     """
+    prints = merge_prints(prints_of(keep), *(prints_of(m) for _, m in others))
     out = {
         "rating": keep.get("rating") or max([m.get("rating") or 0 for _, m in others] or [0]),
-        "printed": bool(keep.get("printed") or any(m.get("printed") for _, m in others)),
+        "printed": bool(prints),
+        "prints": prints,
         "tags": list(keep.get("tags") or []),
         "notes": keep.get("notes") or "",
     }
