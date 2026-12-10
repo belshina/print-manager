@@ -44,7 +44,7 @@ Optional: `zenity` oder `kdialog` für den nativen Ordnerdialog (sonst eingebaut
 ## Installation
 
 ```sh
-git clone <repo-url> print-manager
+git clone https://github.com/belshina/print-manager
 cd print-manager
 ./install.sh
 ```
@@ -52,6 +52,8 @@ cd print-manager
 Danach gibt es „Print Manager“ im Anwendungsmenü sowie den Befehl `print-manager`.
 Die Installation erfolgt nur für den aktuellen Benutzer (kein root nötig).
 Entfernen mit `./install.sh --uninstall`.
+
+Ausführliche Anleitung mit Aktualisieren, Datensicherung und Fehlerbehebung: [INSTALL.md](INSTALL.md).
 
 **Ohne Installation** direkt aus dem Ordner starten:
 
