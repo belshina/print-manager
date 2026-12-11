@@ -433,3 +433,4 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
   .picker-path { flex-wrap: wrap; }
   .picker-path input { min-width: 0; flex-basis: 100%; }
 }
+.grid > .welcome { grid-column: 1 / -1; }

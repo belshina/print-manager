@@ -121,8 +121,20 @@ def main():
         def no_overflow():
             return page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
 
+        # Auswahl aus einem früheren Test (anderer Ordner, Tag, Material) darf nicht alles ausblenden
         page.goto(url)
+        page.evaluate("""localStorage.setItem('print-manager.prefs', JSON.stringify(
+            {folder: 'print-designer', tag: 'print-designer', material: 'PETG weg'}))""")
+        page.reload()
         page.wait_for_selector(".card")
+        check("veraltete Filter verworfen: Datei sichtbar", page.locator(".card").count() == 1)
+        page.fill("#search", "gibtsnicht")
+        page.wait_for_selector("#resetFilters")
+        check("Hinweis, wenn Filter alles ausblenden", "liegt 1 Datei" in page.locator(".no-match").inner_text())
+        shot("keine-treffer")
+        page.click("#resetFilters")
+        page.wait_for_selector(".card")
+        check("Filter zurücksetzen zeigt wieder alles", page.input_value("#search") == "")
         check("Knopf „Eigene Teile“ sichtbar", page.locator("#designerBtn").is_visible())
         page.click("#designerBtn")
         page.wait_for_selector("#designerPath")

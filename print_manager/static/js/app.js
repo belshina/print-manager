@@ -260,6 +260,9 @@ function openSettings(focus = '#prName') {
 }
 
 function fillFilters() {
+  // Gespeicherte Auswahl, die es in dieser Sammlung nicht (mehr) gibt, verwerfen. Sonst bliebe der Filter
+  // unsichtbar aktiv („Alle Ordner“ angezeigt, aber gefiltert) und es erschiene keine Datei.
+  if (state.files.length && !state.scanning) dropStaleFilters();
   const folders = [...new Set(state.files.map((f) => f.dir.split('/')[0]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
   const fSel = $('#folderFilter');
   fSel.replaceChildren(el('option', { value: '' }, 'Alle Ordner'),
@@ -274,6 +277,25 @@ function fillFilters() {
     ...state.tags.map((t) => el('option', { value: t }, '# ' + t)));
   tSel.value = state.tags.includes(state.prefs.tag) ? state.prefs.tag : '';
   $('#tagList').replaceChildren(...state.tags.map((t) => el('option', { value: t })));
+}
+
+function dropStaleFilters() {
+  const p = state.prefs;
+  const folders = new Set(state.files.map((f) => f.dir.split('/')[0]).filter(Boolean));
+  const lower = (list) => new Set(list.map((v) => v.toLowerCase()));
+  let changed = false;
+  const drop = (key, ok) => { if (p[key] && !ok) { p[key] = ''; changed = true; } };
+  drop('folder', folders.has(p.folder));
+  drop('material', lower(state.materials).has((p.material || '').toLowerCase()));
+  drop('tag', lower(state.tags).has((p.tag || '').toLowerCase()));
+  if (changed) savePrefs();
+}
+
+const FILTER_DEFAULTS = { kind: '', folder: '', rating: '0', printed: '', result: '', material: '', tag: '', fit: ['', '', ''] };
+function resetFilters() {
+  Object.assign(state.prefs, JSON.parse(JSON.stringify(FILTER_DEFAULTS)));
+  savePrefs();
+  location.reload();
 }
 
 // ------------------------------------------------------------------ Filtern & Sortieren
@@ -386,6 +408,11 @@ function render() {
     grid.replaceChildren(el('div', { class: 'welcome' },
       el('h1', {}, 'Keine 3D-Druckdateien gefunden'),
       el('p', {}, 'Im gewählten Ordner liegen keine STL-, 3MF-, OBJ-, G-Code- oder CAD-Dateien.')));
+  } else if (total && !view.length) {
+    grid.replaceChildren(el('div', { class: 'welcome no-match' },
+      el('h1', {}, 'Keine Datei passt zu Suche und Filtern'),
+      el('p', {}, `In der Sammlung ${total === 1 ? 'liegt 1 Datei' : `liegen ${total} Dateien`}, die gewählten Filter blenden ${total === 1 ? 'sie' : 'alle'} aus.`),
+      el('button', { class: 'primary', id: 'resetFilters', onclick: () => { $('#search').value = ''; resetFilters(); } }, 'Filter zurücksetzen')));
   }
 }
 
