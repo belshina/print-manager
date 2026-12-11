@@ -13,7 +13,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import APP_NAME, __version__
+from . import APP_NAME, __version__, slicer
 from .config import Config, cache_dir
 from .extract import embedded_thumbnail, file_details, image_mime
 from .finder import filter_files
@@ -258,6 +258,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/library": self.api_library,
                 "/api/pick-folder": self.api_pick_folder,
                 "/api/open": self.api_open,
+                "/api/open-slicer": self.api_open_slicer,
                 "/api/shutdown": self.api_shutdown,
                 "/api/settings": self.api_settings,
                 "/api/duplicates/ignore": self.api_duplicates_ignore,
@@ -307,6 +308,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "last_index": lib.index.last_run if lib else None,
                 "index_file": str(lib.index.db_path) if lib else None,
                 "printer": state.config.printer,
+                "slicer": slicer.info() if self._client_is_local() else None,
             })
 
         def api_files(self):
@@ -489,6 +491,22 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             if full is None:
                 return
             err = open_with_system(full, reveal=bool(self._param("reveal")))
+            if err:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, err)
+            self._json({"ok": True})
+
+        def api_open_slicer(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            if full.suffix.lower() not in slicer.TYPES:
+                return self._error(HTTPStatus.BAD_REQUEST, "Diesen Dateityp kann %s nicht öffnen." % slicer.NAME)
+            err = slicer.open_file(full)
             if err:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, err)
             self._json({"ok": True})

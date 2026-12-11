@@ -482,6 +482,8 @@ async function openDetail(index) {
   $('#nextBtn').disabled = index === state.view.length - 1;
   $('#downloadBtn').href = fileUrl(f, '&download=1');
   $('#openBtn').disabled = $('#revealBtn').disabled = !state.info.local;
+  const slicer = state.info.slicer;
+  $('#slicerBtn').classList.toggle('hidden', !(slicer && slicer.types.includes(f.ext.toLowerCase())));
   $('#savedHint').textContent = '';
   printHistory.reset(f);
   renderMeta(f);
@@ -887,6 +889,9 @@ function bind() {
     if (v && state.tags.includes(v) && !f.meta.tags.includes(v)) { e.target.value = ''; saveMeta(f, { tags: [...f.meta.tags, v] }); }
   });
   $('#openBtn').onclick = () => api('/api/open?path=' + enc(currentFile().path), { method: 'POST' }).catch((e) => toast(e.message, true));
+  $('#slicerBtn').onclick = () => api('/api/open-slicer?path=' + enc(currentFile().path), { method: 'POST' })
+    .then(() => toast('Wird in ' + state.info.slicer.name + ' geöffnet …'))
+    .catch((e) => toast(e.message, true));
   $('#revealBtn').onclick = () => api('/api/open?reveal=1&path=' + enc(currentFile().path), { method: 'POST' }).catch((e) => toast(e.message, true));
 
   $('#vReset').onclick = () => viewer?.resetView();
