@@ -349,6 +349,24 @@ def git_pull(repo: Path) -> dict:
     return {"output": output, "unchanged": "Already up to date" in output or "Already up-to-date" in output}
 
 
+def repo_head(repo: Path):
+    """Letzter Commit des Klons (Datum ISO, Betreff) oder None, wenn das nicht geht."""
+    git = shutil.which("git")
+    if not git or not (repo / ".git").exists():
+        return None
+    try:
+        proc = subprocess.run([git, "-C", str(repo), "log", "-1", "--format=%cI%x00%s"], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
+                              env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out = proc.stdout.decode("utf-8", "replace").strip()
+    if proc.returncode != 0 or "\x00" not in out:
+        return None
+    date, subject = out.split("\x00", 1)
+    return {"date": date[:40], "subject": subject[:200]}
+
+
 def variant_prompt(part: dict) -> str:
     """Text für Claude Code im print-designer-Repo: neue Variante dieses Teils."""
     params = ", ".join("%s=%s" % (p["name"], p["value"]) for p in part["params"])

@@ -248,6 +248,8 @@ class PullTests(unittest.TestCase):
         git("clone", "-q", str(base / "remote.git"), str(base / "klon"))
         klon = base / "klon"
         self.assertTrue(designer.git_pull(klon)["unchanged"])
+        self.assertEqual(designer.repo_head(klon)["subject"], "start")
+        self.assertIsNone(designer.repo_head(make_repo()))
         make_part(work, "neu-teil", "Neues Teil")
         git("add", ".", cwd=work)
         git("commit", "-qm", "neu", cwd=work)
@@ -255,6 +257,7 @@ class PullTests(unittest.TestCase):
         res = designer.git_pull(klon)
         self.assertFalse(res["unchanged"])
         self.assertIn("neu-teil", [p["name"] for p in designer.list_parts(klon)])
+        self.assertEqual(designer.repo_head(klon)["subject"], "neu")
 
     def test_not_a_clone(self):
         with self.assertRaises(designer.DesignerError):

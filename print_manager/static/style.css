@@ -408,6 +408,8 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 .designer-repo { font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
 .designer-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .designer-hint { margin: 0; }
+.designer-status { font-size: 13px; overflow-wrap: anywhere; margin-top: -6px; }
+.designer-status.error { color: var(--error-text); background: var(--error-bg); padding: 6px 10px; border-radius: 8px; margin-top: 0; white-space: pre-wrap; }
 .designer-setup { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
 .designer-setup p { margin: 0; }
 .designer-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
@@ -434,3 +436,4 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
   .picker-path input { min-width: 0; flex-basis: 100%; }
 }
 .grid > .welcome { grid-column: 1 / -1; }
+.designer-status.error .sub { display: block; margin-top: 4px; }

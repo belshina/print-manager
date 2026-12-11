@@ -3,7 +3,7 @@
     python3 tools/check_designer_ui.py [ORDNER FÜR SCREENSHOTS]
 
 Prüft: Ordner eintragen, Teile mit Vorschaubild, Übernehmen (einzeln und alle), zweites Übernehmen erkennt
-die Dateien, „Von GitHub holen“ (git pull aus einem lokalen Testremote) bringt eine geänderte Fassung, die neben
+die Dateien, Aktualisieren von GitHub beim Öffnen und per Knopf (git pull aus einem lokalen Testremote) bringt eine geänderte Fassung, die neben
 die alte kommt, „In Sammlung zeigen“, „Variante erstellen“ (Zwischenablage), Einstellungen; hell, dunkel und
 schmal (420 px). Benötigt Playwright mit Chromium und git. Echte Dateien und Einstellungen werden nicht berührt.
 """
@@ -146,6 +146,9 @@ def main():
         page.fill("#designerPath", str(klon))
         page.click(".designer-setup button.primary")
         page.wait_for_selector(".designer-part")
+        page.wait_for_function("document.querySelector('.designer-status').textContent.includes('aktualisiert um')")
+        check("nach dem Eintragen gleich aktualisiert, Stand angezeigt",
+              "Stand:" in page.locator(".designer-status").inner_text())
         check("drei Teile, eigene zuerst",
               page.locator(".designer-part").evaluate_all("l => l.map(e => e.dataset.name)")
               == ["kabelclip", "pfostenhuelse-80x57", "winkel-40"])
@@ -172,8 +175,13 @@ def main():
         (work / "teile" / "kabelclip" / "export" / "kabelclip.stl").write_bytes(cube_stl(6.0, b"v2"))
         git("commit", "-qam", "v2", cwd=work)
         git("push", "-q", str(TMP / "remote.git"), "main", cwd=work)
-        page.click("#designerPull")
-        check("git pull meldet neuen Stand", toast_has("Neuer Stand"))
+        # Neue Sitzung: Öffnen der Ansicht holt den neuen Stand von selbst
+        page.reload()
+        page.wait_for_selector(".card")
+        page.click("#designerBtn")
+        check("beim Öffnen automatisch aktualisiert", toast_has("Neuer Stand"))
+        page.wait_for_function("document.querySelector('.designer-status').textContent.includes('„v2“')")
+        check("Stand zeigt den neuen Commit", True)
         page.wait_for_selector('.designer-part[data-name="kabelclip"] .state-changed')
         shot("designer-nach-pull")
         tile("kabelclip").locator("button", has_text="Neue Fassung übernehmen").click()
@@ -181,8 +189,16 @@ def main():
         names = sorted(os.listdir(root / "print-designer" / "kabelclip"))
         check("alte Datei bleibt", "kabelclip.stl" in names and any(n.startswith("kabelclip (") for n in names))
         page.wait_for_selector('.designer-part[data-name="kabelclip"] .state-ok')
+        check("Knopf heißt „Von GitHub aktualisieren“", "Von GitHub aktualisieren" in page.locator("#designerPull").inner_text())
         page.click("#designerPull")
         check("zweites Holen: nichts Neues", toast_has("schon auf dem neuesten Stand"))
+
+        git("remote", "set-url", "origin", str(TMP / "fehlt.git"), cwd=klon)
+        page.click("#designerPull")
+        page.wait_for_selector(".designer-status.error")
+        check("Fehler beim Aktualisieren steht sichtbar da", "fehlgeschlagen" in page.locator(".designer-status").inner_text())
+        shot("designer-fehler")
+        git("remote", "set-url", "origin", str(TMP / "remote.git"), cwd=klon)
 
         tile("winkel-40").locator("button", has_text="Variante erstellen").click()
         toast_has("kopiert")

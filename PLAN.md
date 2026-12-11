@@ -223,7 +223,8 @@ ohne dass doppelte Dateien entstehen. Geklärt mit King am 11.12.2026:
 
 - **Zugriff über den lokalen Klon.** print-designer ist ein privates Repo, ohne Anmeldung liefert GitHub nichts.
   King hat den Klon auf demselben Rechner (holt ihn ohnehin per `git pull`). Der Ordner wird unter ⚙ eingetragen
-  (`config.json`, Schlüssel `designer`), „Von GitHub holen“ führt `git pull --ff-only` aus. Kein Token im Print
+  (`config.json`, Schlüssel `designer`), „Von GitHub aktualisieren“ führt `git pull --ff-only` aus, ebenso das Öffnen der Ansicht (höchstens alle
+  5 Minuten; Wunsch von King nach dem ersten Test, der Knopf allein war zu unauffällig). Kein Token im Print
   Manager; `GIT_TERMINAL_PROMPT=0`, damit git nie auf eine Eingabe wartet; Zeitlimit 120 s.
 - **Übernehmen kopiert** die Exporte (STL, 3MF, STEP) nach `<Sammlung>/print-designer/<teil>/`, mit Tag
   `print-designer` und Notiz „Aus print-designer: teile/<teil> – <Titel>“ samt Zweck.
@@ -245,10 +246,11 @@ ohne dass doppelte Dateien entstehen. Geklärt mit King am 11.12.2026:
 Vorschlag (übliche Orte wie `~/print-designer`). Sonst Kacheln mit Vorschaubild, Zustand (Neu, Geändert, In der
 Sammlung, Nicht gebaut), Prüffehler, Maße, Material, Gewicht, Zweck, letztem Druck und den Exportdateien mit
 Punkt „in der Sammlung“; Knöpfe „In Sammlung übernehmen“, „In Sammlung zeigen“, „Variante erstellen“, oben
-„Von GitHub holen“ und „Alle neuen übernehmen (n)“. Eigene Teile oben, Beispiele darunter.
+„Von GitHub aktualisieren“ und „Alle neuen übernehmen (n)“, darunter eine Zeile mit letztem Abruf und letztem
+Commit (oder der Fehlermeldung von git). Eigene Teile oben, Beispiele darunter.
 
 **Abnahme:** Ordner eintragen, falscher Ordner wird abgelehnt. Teil übernehmen, zweites Übernehmen kopiert nichts.
-Umbenannte Kopie in der Sammlung zählt als vorhanden. Nach einer Änderung auf GitHub holt „Von GitHub holen“ den
+Umbenannte Kopie in der Sammlung zählt als vorhanden. Nach einer Änderung auf GitHub holt das Öffnen der Ansicht bzw. „Von GitHub aktualisieren“ den
 neuen Stand, die neue Fassung kommt neben die alte, die alte bleibt unverändert. Fremde Pfade (`../`,
 Verknüpfungen) werden abgelehnt.
 
@@ -257,6 +259,9 @@ Umgesetzt am 11.12.2026 (`print_manager/designer.py`, `static/js/designer.js`), 
 - Offen: Mit Kings echtem Klon und seiner git-Anmeldung prüfen (SSH-Schlüssel mit Passphrase ohne laufenden
   Agent scheitert mit Meldung, statt nachzufragen).
 - Idee: „Variante erstellen“ auch in der Detailansicht einer übernommenen Datei.
+- Nebenbei behoben (Kings erster Test): Ein gespeicherter Ordner-, Tag- oder Materialfilter, den es in der
+  Sammlung nicht gibt, blendete unsichtbar alle Dateien aus. Wird jetzt verworfen; blenden Suche und Filter alles
+  aus, erscheint ein Hinweis mit „Filter zurücksetzen“.
 
 ### Später
 

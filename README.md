@@ -161,8 +161,11 @@ Zweck aus `spec.md`, Maße, Material, Gewicht und Prüfergebnis aus `bericht.md`
 Exportdateien. Eigene Teile stehen oben, Beispiele darunter. Beim ersten Öffnen trägst du den Ordner des Klons ein
 (den Ordner, in dem `teile/` liegt), später lässt er sich unter ⚙ ändern.
 
-- **⟳ Von GitHub holen** führt im Klon `git pull --ff-only` aus. Die Anmeldung bei GitHub übernimmt git wie beim
-  Holen im Terminal, im Print Manager liegt kein Passwort und kein Token. Hast du im Klon etwas geändert, das
+- **Aktualisieren von GitHub:** Beim Öffnen der Ansicht (höchstens alle 5 Minuten) und mit **⟳ Von GitHub
+  aktualisieren** führt der Print Manager im Klon `git pull --ff-only` aus. Unter der Überschrift steht, wann
+  zuletzt aktualisiert wurde und von wann der letzte Stand ist; schlägt es fehl, steht dort die Meldung von git.
+  Die Anmeldung bei GitHub übernimmt git wie beim Holen im Terminal, im Print Manager liegt kein Passwort und
+  kein Token. Den Klon legst du einmalig selbst an (`git clone https://github.com/belshina/print-designer ~/print-designer`). Hast du im Klon etwas geändert, das
   sich nicht ohne Zusammenführen holen lässt, bricht git mit Meldung ab und ändert nichts.
 - **In Sammlung übernehmen** kopiert die Exportdateien (STL, 3MF, STEP) nach `<Sammlung>/print-designer/<teil>/`,
   mit dem Tag `print-designer` und einer Notiz, woher sie kommen. Vorher wird jede Datei über ihren Inhalt mit der

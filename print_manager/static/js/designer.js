@@ -16,6 +16,17 @@ export class Designer {
     this.open = false;
     this.data = null;
     this.busy = false;
+    this.pulling = false;
+    this.pulledAt = null; // letzter erfolgreicher Abruf in dieser Sitzung
+    this.pullError = '';
+  }
+
+  // Beim Öffnen den neuesten Stand von GitHub holen, höchstens alle 5 Minuten
+  async autoPull() {
+    const d = this.data;
+    if (!this.open || !d?.git || d.error || this.busy) return;
+    if (this.pulledAt && Date.now() - this.pulledAt < 5 * 60 * 1000) return;
+    await this.pull(true);
   }
 
   updateButton() {
@@ -36,6 +47,7 @@ export class Designer {
     if (open) {
       this.render();
       await this.load();
+      await this.autoPull();
     }
   }
 
@@ -64,7 +76,9 @@ export class Designer {
       el('h2', { class: 'queue-title' }, 'Eigene Teile'),
       d?.repo ? el('span', { class: 'sub designer-repo', title: d.repo }, 'print-designer: ' + this.ui.shortPath(d.repo)) : null,
       d?.repo ? el('div', { class: 'designer-tools' },
-        el('button', { id: 'designerPull', title: 'git pull im Klon: holt neue und geänderte Teile von GitHub', onclick: () => this.pull() }, '⟳ Von GitHub holen'),
+        el('button', { id: 'designerPull', disabled: !d.git || this.pulling,
+          title: d.git ? 'git pull im Klon: holt neue und geänderte Teile von GitHub' : 'Der Ordner ist kein git-Klon',
+          onclick: () => this.pull() }, this.pulling ? '⟳ Wird aktualisiert …' : '⟳ Von GitHub aktualisieren'),
         fresh.length ? el('button', { class: 'primary', id: 'designerImportAll', onclick: () => this.importAll(fresh) },
           `Alle neuen übernehmen (${fresh.length})`) : null,
         el('button', { title: 'Anderen Ordner eintragen', onclick: () => this.ui.openSettings('#dsPath') }, 'Ordner …')) : null);
@@ -87,6 +101,15 @@ export class Designer {
       return;
     }
     const own = d.parts.filter((p) => !p.example);
+    const time = (dt) => dt.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    const head = d.head ? new Date(d.head.date) : null;
+    const status = el('div', { class: 'designer-status' + (this.pullError ? ' error' : '') },
+      !d.git ? 'Kein git-Klon: Aktualisieren von GitHub ist hier nicht möglich.'
+        : this.pulling ? 'GitHub: wird aktualisiert …'
+          : this.pullError ? '⚠ Aktualisieren fehlgeschlagen: ' + this.pullError
+            : this.pulledAt ? 'GitHub: aktualisiert um ' + time(this.pulledAt) : 'GitHub: noch nicht aktualisiert',
+      head && !isNaN(head) ? el('span', { class: 'sub' }, ` · Stand: ${head.toLocaleDateString('de-DE')} ${time(head)}`
+        + (d.head.subject ? ` „${d.head.subject}“` : '')) : null);
     const examples = d.parts.filter((p) => p.example);
     const section = (title, list) => (list.length ? el('section', { class: 'dupe-group' },
       el('div', { class: 'dupe-title' }, el('span', { class: 'kind' }, title), el('span', { class: 'sub' }, plural(list.length, 'Teil', 'Teile'))),
@@ -94,7 +117,7 @@ export class Designer {
     const hint = el('p', { class: 'hint designer-hint' },
       `„Übernehmen“ kopiert die Exportdateien nach ${d.target}/<teil>/ in deiner Sammlung. Liegt eine Datei schon inhaltsgleich in der Sammlung, `
       + 'wird sie übersprungen; eine geänderte Fassung kommt mit Datum neben die alte. Die Teile im Klon bleiben unverändert.');
-    box.replaceChildren(...[this.head(), hint,
+    box.replaceChildren(...[this.head(), status, hint,
       d.parts.length ? null : el('p', { class: 'dupes-empty' }, 'Im Ordner teile/ liegen noch keine Teile.'),
       section('Eigene Teile', own), section('Beispiele', examples)].filter(Boolean));
   }
@@ -106,12 +129,13 @@ export class Designer {
       try {
         await this.ui.saveDesigner(input.value);
         await this.load();
+        await this.autoPull();
       } catch (err) { this.ui.toast(err.message, true); }
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
     return el('div', { class: 'dupe-group designer-setup' },
       el('p', {}, 'Hier erscheinen die Teile aus deinem print-designer. Trag dazu den Ordner deines lokalen Klons ein '
-        + '(der Ordner, in dem teile/ liegt). Neue Teile holt „Von GitHub holen“ mit git pull, die Anmeldung übernimmt git.'),
+        + '(der Ordner, in dem teile/ liegt). Beim Öffnen dieser Ansicht und mit „Von GitHub aktualisieren“ holt der Print Manager neue Teile per git pull, die Anmeldung übernimmt git.'),
       suggestions.length ? el('p', { class: 'sub' }, 'Gefunden: ' + suggestions.join(', ')) : null,
       el('div', { class: 'picker-path' }, input, el('button', { class: 'primary', onclick: save }, 'Speichern')));
   }
@@ -195,12 +219,26 @@ export class Designer {
     });
   }
 
-  async pull() {
-    await this.run(this.ui.$('#designerPull'), async () => {
+  // auto: beim Öffnen der Ansicht, ohne Meldung, wenn sich nichts geändert hat
+  async pull(auto = false) {
+    if (this.busy) return;
+    this.busy = true;
+    this.pulling = true;
+    this.render();
+    try {
       const res = await this.ui.api('/api/designer/pull', { method: 'POST' });
-      this.ui.toast(res.unchanged ? 'print-designer ist schon auf dem neuesten Stand' : 'Neuer Stand von GitHub geholt');
-      await this.load();
-    });
+      this.pulledAt = new Date();
+      this.pullError = '';
+      if (!res.unchanged) this.ui.toast('Neuer Stand von GitHub geholt');
+      else if (!auto) this.ui.toast('print-designer ist schon auf dem neuesten Stand');
+    } catch (err) {
+      this.pullError = err.message.replace(/^git pull fehlgeschlagen: /, '');
+      if (!auto) this.ui.toast(err.message, true);
+    } finally {
+      this.pulling = false;
+      this.busy = false;
+    }
+    await this.load();
   }
 
   show(p) {
