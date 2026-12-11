@@ -236,6 +236,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                     "/api/duplicates": self.api_duplicates,
                     "/api/trash": self.api_trash,
                     "/api/photo": self.api_photo_get,
+                    "/api/prints/removed": self.api_prints_removed,
                 }.get(route)
                 if handler:
                     return handler()
@@ -265,6 +266,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/trash/reveal": self.api_trash_reveal,
                 "/api/prints": self.api_prints,
                 "/api/prints/photo": self.api_prints_photo,
+                "/api/prints/restore": self.api_prints_restore,
             }.get(route)
             try:
                 if handler:
@@ -514,7 +516,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                     meta = lib.update_print(rel, entry_id, data)
             except OSError as exc:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Speichern nicht möglich: %s" % exc)
-            self._json({"meta": meta, "id": entry_id, "materials": lib.materials()})
+            self._json({"meta": meta, "id": entry_id, "materials": lib.materials(), "removed": lib.removed(rel)})
 
         def api_prints_photo(self):
             if not self._client_is_local():
@@ -539,7 +541,32 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                     meta = lib.add_print_photo(rel, entry_id, data)
             except OSError as exc:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Foto nicht gespeichert: %s" % exc)
-            self._json({"meta": meta})
+            self._json({"meta": meta, "removed": lib.removed(rel)})
+
+        # Gelöschte Druckeinträge und entfernte Fotos (liegen im Papierkorb). Zurückholen bewegt
+        # Fotos und ist deshalb wie das Entfernen nur am Rechner selbst möglich.
+        def api_prints_removed(self):
+            lib = self._library()
+            if lib is None:
+                return
+            if self._param("path") is None:
+                return self._json({"removed": lib.removed()})
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            self._json({"removed": lib.removed(rel)})
+
+        def api_prints_restore(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            lib = self._library()
+            if lib is None:
+                return
+            try:
+                rel, meta = lib.restore_removed(str(self._json_object().get("id") or ""))
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Zurückholen nicht möglich: %s" % exc)
+            self._json({"path": rel, "meta": meta, "materials": lib.materials(), "removed": lib.removed(rel)})
 
         def api_photo_get(self):
             lib = self._library()
@@ -547,6 +574,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 return
             try:
                 path = lib.photos.path(self._param("name", ""))
+                if self._param("trash") and not path.is_file():
+                    path = lib.photos.trash / path.name  # Vorschau im Papierkorb
                 data = path.read_bytes()
             except (HistoryError, OSError):
                 return self._error(HTTPStatus.NOT_FOUND, "Foto nicht gefunden")
@@ -597,7 +626,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             lib = self._library()
             if lib is None:
                 return
-            self._json({"entries": lib.trash.entries(), "folder": str(lib.trash.dir)})
+            self._json({"entries": lib.trash.entries(), "folder": str(lib.trash.dir), "prints": lib.removed()})
 
         def api_trash_restore(self):
             if not self._client_is_local():

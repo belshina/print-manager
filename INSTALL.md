@@ -124,7 +124,8 @@ daneben im Ordner `fotos` und gehören ebenfalls in die Sicherung. Der Ordner `.
 versteckt: Beim Sichern oder Synchronisieren darauf achten, dass versteckte Dateien mitgenommen werden.
 
 Daneben liegen `dubletten.json` (als „Kein Duplikat“ markierte Gruppen) und der Ordner `papierkorb`
-mit aussortierten Dateien und entfernten Fotos (`papierkorb/fotos`). Beim ersten Speichern mit
+mit aussortierten Dateien, entfernten Fotos (`papierkorb/fotos`) und der Liste gelöschter Druckeinträge
+(`papierkorb/druckhistorie.json`), aus der sie sich zurückholen lassen. Beim ersten Speichern mit
 Druckhistorie entsteht einmalig `library.vor-druckhistorie.json`, die Notizen im alten Format. Er wird nie automatisch geleert: Was du nicht mehr brauchst, löschst du
 dort selbst.
 

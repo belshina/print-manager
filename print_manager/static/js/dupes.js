@@ -1,4 +1,5 @@
 // Dubletten-Ansicht (M3). Erkennung und Verschieben laufen auf dem Server (duplicates.py).
+import { describeRemoved, fmtRemovedTime, photoUrl } from './history.js';
 
 const KINDS = {
   identical: { label: 'Identisch', hint: 'Der Inhalt ist exakt gleich.' },
@@ -12,7 +13,7 @@ export class Dupes {
     this.ui = ui;
     this.open = false;
     this.groups = [];
-    this.trash = { entries: [] };
+    this.trash = { entries: [], prints: [] };
     this.filter = 'all';
     this.choice = new Map(); // Gruppenschlüssel -> { keep, stay: Set }
     this.busy = false;
@@ -28,7 +29,7 @@ export class Dupes {
 
   reset() {
     this.groups = [];
-    this.trash = { entries: [] };
+    this.trash = { entries: [], prints: [] };
     this.choice.clear();
     this.updateButton();
   }
@@ -69,7 +70,7 @@ export class Dupes {
     const tabs = [tab('all', 'Alle', this.visible('all').length)];
     for (const [id, k] of Object.entries(KINDS)) tabs.push(tab(id, k.label, this.visible(id).length));
     tabs.push(tab('ignored', 'Ausgeblendet', this.visible('ignored').length));
-    tabs.push(tab('trash', 'Papierkorb', this.trash.entries.length));
+    tabs.push(tab('trash', 'Papierkorb', this.trash.entries.length + (this.trash.prints || []).length));
 
     const head = el('div', { class: 'dupes-head' },
       el('button', { onclick: () => this.toggle(false) }, '← Alle Dateien'),
@@ -162,7 +163,8 @@ export class Dupes {
     const out = [el('p', { class: 'hint' }, 'Aussortierte Dateien bleiben hier, bis du sie selbst im Dateimanager löschst. Ordner: ',
       el('code', {}, this.trash.folder || ''), ' ',
       state.info.local && this.trash.entries.length ? el('button', { class: 'mini', onclick: () => this.run(() => this.ui.api('/api/trash/reveal', { method: 'POST' }), false) }, 'Ordner öffnen') : null)];
-    if (!this.trash.entries.length) out.push(el('p', { class: 'dupes-empty' }, 'Der Papierkorb ist leer.'));
+    const prints = this.trash.prints || [];
+    if (!this.trash.entries.length && !prints.length) out.push(el('p', { class: 'dupes-empty' }, 'Der Papierkorb ist leer.'));
     for (const e of this.trash.entries) {
       const size = e.files.reduce((s, f) => s + f.size, 0);
       out.push(el('section', { class: 'dupe-group trash-entry' },
@@ -171,7 +173,26 @@ export class Dupes {
           el('ul', {}, e.files.map((f) => el('li', {}, f.path)))),
         state.info.local ? el('button', { disabled: this.busy, onclick: () => this.restore(e.id) }, 'Zurückholen') : null));
     }
+    // Gelöschte Druckeinträge und entfernte Fotos (M4)
+    if (prints.length) out.push(el('h3', { class: 'trash-head' }, 'Druckeinträge und Fotos'));
+    const metaOf = (path) => state.files.find((f) => f.path === path)?.meta;
+    for (const r of prints) {
+      const file = r.target || r.path;
+      out.push(el('section', { class: 'dupe-group trash-entry' },
+        el('div', {},
+          el('div', { class: 'sub' }, `${fmtRemovedTime(r.time)} · ${file}`),
+          el('div', {}, r.photos.map((p) => el('img', { src: photoUrl(p.name, true), alt: '', loading: 'lazy',
+            onerror: (e) => e.target.remove() })), describeRemoved(r, metaOf(file)?.prints || [])),
+          r.blocked ? el('div', { class: 'sub' }, r.blocked) : null),
+        state.info.local ? el('button', { disabled: this.busy || !!r.blocked, onclick: () => this.restorePrint(r.id) },
+          'Zurückholen') : null));
+    }
     return out;
+  }
+
+  async restorePrint(id) {
+    const res = await this.run(() => this.ui.api('/api/prints/restore', { method: 'POST', json: { id } }));
+    if (res) this.ui.toast('Zurückgeholt zu ' + res.path);
   }
 
   async run(action, reload = true) {

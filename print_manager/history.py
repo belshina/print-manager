@@ -14,7 +14,8 @@ beim Modell als Liste ``prints``:
 
 Ein Eintrag verweist nur über den Dateinamen auf seine Fotos. Darum wandern sie
 mit, wenn die Notizen einer verschobenen Datei neu zugeordnet oder Dubletten
-zusammengeführt werden. Entfernte Fotos kommen in den Papierkorb.
+zusammengeführt werden. Entfernte Fotos kommen in den Papierkorb. Was dabei wo
+entfernt wurde, hält ``Removed`` fest, damit es sich zurückholen lässt.
 
 Das frühere Häkchen „schon gedruckt“ (``printed: true`` ohne ``prints``) gilt
 als ein Eintrag ohne Datum. ``printed`` wird weiter mitgeschrieben und ergibt
@@ -22,14 +23,17 @@ sich aus den Einträgen, damit ältere Versionen den Druckstatus noch sehen.
 """
 
 import datetime
+import json
 import os
 import re
 import secrets
 import shutil
 from pathlib import Path
 
+from .config import atomic_write_text
 from .extract import image_mime
 
+REMOVED_ID = re.compile(r"^[0-9a-f]{12}$")
 RESULTS = ("", "gut", "geht so", "misslungen")
 LEGACY_ID = "alt"  # Eintrag aus dem früheren Häkchen „schon gedruckt“
 MAX_ENTRIES = 200
@@ -198,3 +202,95 @@ class Photos:
             return
         self.trash.mkdir(parents=True, exist_ok=True)
         shutil.move(str(src), str(self.trash / name))
+
+    def in_trash(self, name: str) -> bool:
+        return self.trash.joinpath(self.path(name).name).is_file()
+
+    def restore(self, name: str) -> bool:
+        """Foto aus dem Papierkorb zurückholen. True, wenn es danach wieder da ist."""
+        target = self.path(name)
+        if target.is_file():
+            return True
+        src = self.trash / name
+        if not src.is_file():
+            return False
+        self.dir.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(target))
+        return True
+
+
+class Removed:
+    """Protokoll gelöschter Druckeinträge und entfernter Fotos, zum Zurückholen.
+
+    Je Vorgang ein Datensatz:
+
+    * ``kind: "print"``: ganzer Eintrag (``entry``, mit seinen Fotos)
+    * ``kind: "photo"``: ein Foto (``photo``) aus dem Eintrag ``entry_id``
+
+    Dazu ``path`` und ``hash`` der Datei, damit der Eintrag auch nach Umbenennen
+    wieder zur richtigen Datei findet. Zurückgeholte Datensätze fallen weg; die
+    Fotodateien selbst liegen im Foto-Papierkorb.
+    """
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def load(self) -> list:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = data["removed"]
+            if not isinstance(raw, list):
+                raise TypeError
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError, KeyError, TypeError):
+            # defekte Datei sichern statt überschreiben
+            try:
+                os.replace(str(self.path), "%s.broken-%d" % (self.path, int(datetime.datetime.now().timestamp())))
+            except OSError:
+                pass
+            return []
+        return [r for r in map(self._clean, raw) if r is not None]
+
+    @staticmethod
+    def _clean(raw):
+        """Datensatz prüfen; Pfade und Namen kommen aus einer Datei und sind nicht vertrauenswürdig."""
+        if not isinstance(raw, dict) or not REMOVED_ID.match(str(raw.get("id", ""))):
+            return None
+        path = raw.get("path")
+        if not isinstance(path, str) or not path or "\x00" in path:
+            return None
+        rec = {"id": raw["id"], "time": str(raw.get("time") or "")[:19], "path": path,
+               "hash": raw["hash"] if isinstance(raw.get("hash"), str) else None}
+        if raw.get("kind") == "print":
+            entry = _clean_print(raw.get("entry"))
+            if entry is None:
+                return None
+            rec.update(kind="print", entry=entry)
+        elif raw.get("kind") == "photo":
+            if not ENTRY_ID.match(str(raw.get("entry_id", ""))) or not PHOTO_NAME.match(str(raw.get("photo", ""))):
+                return None
+            rec.update(kind="photo", entry_id=raw["entry_id"], photo=raw["photo"])
+        else:
+            return None
+        return rec
+
+    def _write(self, records: list) -> None:
+        atomic_write_text(self.path, json.dumps({"version": 1, "removed": records}, indent=1, ensure_ascii=False))
+
+    def add(self, record: dict) -> str:
+        record = dict(record, id=new_id(), time=datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+        self._write(self.load() + [record])
+        return record["id"]
+
+    def get(self, record_id: str) -> dict:
+        for rec in self.load():
+            if rec["id"] == record_id:
+                return rec
+        raise HistoryError("Das ist nicht mehr im Papierkorb – bitte die Ansicht aktualisieren.")
+
+    def drop(self, record_id: str) -> None:
+        records = self.load()
+        rest = [r for r in records if r["id"] != record_id]
+        if len(rest) != len(records):
+            self._write(rest)
