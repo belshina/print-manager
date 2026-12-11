@@ -330,13 +330,46 @@ def import_part(repo: Path, name: str, library_root: Path, by_hash: dict, hasher
     return result
 
 
+CLONE_URL = "https://github.com/belshina/print-designer.git"
+
+
+def _git(repo: Path, *args, timeout=10):
+    git = shutil.which("git")
+    if not git:
+        return None
+    try:
+        proc = subprocess.run([git, "-C", str(repo)] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=timeout,
+                              env=dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C"))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return proc.stdout.decode("utf-8", "replace").strip() if proc.returncode == 0 else None
+
+
+def git_state(repo: Path) -> dict:
+    """Ist der Ordner ein git-Klon (auch als Unterordner oder Worktree) und woher kommt er?"""
+    if not shutil.which("git"):
+        return {"git": False, "reason": "git ist nicht installiert."}
+    top = _git(repo, "rev-parse", "--show-toplevel")
+    if not top:
+        return {"git": False, "reason": "Der Ordner ist kein git-Klon (z. B. als ZIP heruntergeladen).",
+                "clone": "git clone %s ~/print-designer" % CLONE_URL}
+    remote = _git(repo, "remote", "get-url", "origin")
+    if not remote:
+        return {"git": False, "reason": "Der Klon hat keine Gegenstelle „origin“, von der er holen könnte."}
+    # Zugangsdaten in der Adresse nie anzeigen
+    remote = re.sub(r"//[^/@]*@", "//", remote)[:300]
+    return {"git": True, "remote": remote, "toplevel": top[:500]}
+
+
 def git_pull(repo: Path) -> dict:
     """``git pull --ff-only`` im Klon. Nie interaktiv: fehlt die Anmeldung, bricht git mit Meldung ab."""
     git = shutil.which("git")
     if not git:
         raise DesignerError("git ist nicht installiert")
-    if not (repo / ".git").exists():
-        raise DesignerError("%s ist kein git-Klon" % repo)
+    state = git_state(repo)
+    if not state["git"]:
+        raise DesignerError(state["reason"])
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
     try:
         proc = subprocess.run([git, "-C", str(repo), "pull", "--ff-only"], stdin=subprocess.DEVNULL,
@@ -351,17 +384,8 @@ def git_pull(repo: Path) -> dict:
 
 def repo_head(repo: Path):
     """Letzter Commit des Klons (Datum ISO, Betreff) oder None, wenn das nicht geht."""
-    git = shutil.which("git")
-    if not git or not (repo / ".git").exists():
-        return None
-    try:
-        proc = subprocess.run([git, "-C", str(repo), "log", "-1", "--format=%cI%x00%s"], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10,
-                              env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    out = proc.stdout.decode("utf-8", "replace").strip()
-    if proc.returncode != 0 or "\x00" not in out:
+    out = _git(repo, "log", "-1", "--format=%cI%x00%s")
+    if not out or "\x00" not in out:
         return None
     date, subject = out.split("\x00", 1)
     return {"date": date[:40], "subject": subject[:200]}

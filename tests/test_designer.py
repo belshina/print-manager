@@ -260,8 +260,24 @@ class PullTests(unittest.TestCase):
         self.assertEqual(designer.repo_head(klon)["subject"], "neu")
 
     def test_not_a_clone(self):
+        repo = make_repo()
+        state = designer.git_state(repo)
+        self.assertFalse(state["git"])
+        self.assertIn("ZIP", state["reason"])
+        self.assertIn("git clone", state["clone"])
         with self.assertRaises(designer.DesignerError):
-            designer.git_pull(make_repo())
+            designer.git_pull(repo)
+
+    def test_clone_in_subfolder_and_remote_without_credentials(self):
+        base = Path(tempfile.mkdtemp(dir=TMP))
+        repo = make_repo()
+        outer = repo.parent
+        git("init", "-q", "-b", "main", cwd=outer)
+        git("remote", "add", "origin", "https://nutzer:geheim@example.invalid/print-designer.git", cwd=outer)
+        state = designer.git_state(repo)  # .git liegt eine Ebene höher
+        self.assertTrue(state["git"])
+        self.assertEqual(state["remote"], "https://example.invalid/print-designer.git")
+        self.assertFalse((base / "x").exists())
 
 
 class ServerTests(unittest.TestCase):

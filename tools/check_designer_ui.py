@@ -200,6 +200,24 @@ def main():
         shot("designer-fehler")
         git("remote", "set-url", "origin", str(TMP / "remote.git"), cwd=klon)
 
+        # Ordner ohne git (z. B. ZIP-Download): Knopf gesperrt, Grund und Befehl zum Klonen sichtbar
+        zip_copy = TMP / "print-designer-main"
+        shutil.copytree(str(klon), str(zip_copy), ignore=shutil.ignore_patterns(".git"))
+        state.config.set_designer(str(zip_copy))
+        page.click(".dupes-head button >> text=← Alle Dateien")
+        page.click("#designerBtn")
+        page.wait_for_selector(".designer-status code")
+        check("ohne git: Grund und Befehl zum Klonen", "ZIP" in page.locator(".designer-status").inner_text()
+              and "git clone" in page.locator(".designer-status code").inner_text())
+        check("ohne git: Knopf gesperrt", page.locator("#designerPull").is_disabled())
+        shot("designer-ohne-git")
+        state.config.set_designer(str(klon))
+        page.click(".dupes-head button >> text=← Alle Dateien")
+        page.click("#designerBtn")
+        page.wait_for_selector("#designerPull:not([disabled])")
+        check("mit Klon: Knopf frei, Herkunft angezeigt", page.locator("#designerPull").is_enabled()
+              and "von " in page.locator(".designer-status").inner_text())
+
         tile("winkel-40").locator("button", has_text="Variante erstellen").click()
         toast_has("kopiert")
         clip = page.evaluate("navigator.clipboard.readText()")

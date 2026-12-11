@@ -259,6 +259,8 @@ Umgesetzt am 11.12.2026 (`print_manager/designer.py`, `static/js/designer.js`), 
 - Offen: Mit Kings echtem Klon und seiner git-Anmeldung prüfen (SSH-Schlüssel mit Passphrase ohne laufenden
   Agent scheitert mit Meldung, statt nachzufragen).
 - Idee: „Variante erstellen“ auch in der Detailansicht einer übernommenen Datei.
+- Klon-Erkennung über `git rev-parse` (auch Unterordner eines Repos); kein Klon (ZIP): Knopf gesperrt, Grund und
+  `git clone`-Befehl stehen in der Statuszeile. Zugangsdaten in der Remote-Adresse werden nie angezeigt.
 - Nebenbei behoben (Kings erster Test): Ein gespeicherter Ordner-, Tag- oder Materialfilter, den es in der
   Sammlung nicht gibt, blendete unsichtbar alle Dateien aus. Wird jetzt verworfen; blenden Suche und Filter alles
   aus, erscheint ein Hinweis mit „Filter zurücksetzen“.

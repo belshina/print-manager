@@ -745,8 +745,10 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             for part in parts:
                 part["prompt"] = designer.variant_prompt(part)
             out["parts"] = parts
-            out["head"] = designer.repo_head(repo)
-            out["git"] = (repo / ".git").exists()
+            git_state = designer.git_state(repo)
+            out["git"] = git_state["git"]
+            out["git_info"] = git_state
+            out["head"] = designer.repo_head(repo) if git_state["git"] else None
             self._json(out)
 
         def api_designer_render(self):

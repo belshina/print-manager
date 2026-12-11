@@ -54,6 +54,8 @@ export class Designer {
   async load() {
     try {
       this.data = await this.ui.api('/api/designer');
+      // Anderer Ordner: Abrufstand des alten gilt nicht mehr
+      if (this.data.repo !== this.repo) { this.repo = this.data.repo; this.pulledAt = null; this.pullError = ''; }
     } catch (err) {
       this.data = { error: err.message, parts: [] };
     }
@@ -103,11 +105,14 @@ export class Designer {
     const own = d.parts.filter((p) => !p.example);
     const time = (dt) => dt.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     const head = d.head ? new Date(d.head.date) : null;
-    const status = el('div', { class: 'designer-status' + (this.pullError ? ' error' : '') },
-      !d.git ? 'Kein git-Klon: Aktualisieren von GitHub ist hier nicht möglich.'
+    const status = el('div', { class: 'designer-status' + (this.pullError || !d.git ? ' error' : '') },
+      !d.git ? `Aktualisieren von GitHub geht hier nicht: ${d.git_info?.reason || 'kein git-Klon.'}`
         : this.pulling ? 'GitHub: wird aktualisiert …'
           : this.pullError ? '⚠ Aktualisieren fehlgeschlagen: ' + this.pullError
             : this.pulledAt ? 'GitHub: aktualisiert um ' + time(this.pulledAt) : 'GitHub: noch nicht aktualisiert',
+      !d.git && d.git_info?.clone ? el('span', { class: 'sub' }, ' Einmal im Terminal klonen und dann den neuen Ordner unter „Ordner …“ eintragen: ',
+        el('code', {}, d.git_info.clone)) : null,
+      d.git && d.git_info?.remote ? el('span', { class: 'sub', title: d.git_info.remote }, ' · von ' + d.git_info.remote.replace(/^https?:\/\/|^git@|\.git$/g, '').replace(':', '/')) : null,
       head && !isNaN(head) ? el('span', { class: 'sub' }, ` · Stand: ${head.toLocaleDateString('de-DE')} ${time(head)}`
         + (d.head.subject ? ` „${d.head.subject}“` : '')) : null);
     const examples = d.parts.filter((p) => p.example);
