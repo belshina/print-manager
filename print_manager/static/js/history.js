@@ -45,6 +45,12 @@ export function describeRemoved(r, prints = []) {
 export const fmtRemovedTime = (t) => (t
   ? 'entfernt am ' + new Date(t).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
+// Vorschläge für die Material-Felder (Druckhistorie und Warteschlange)
+export function fillMaterialList(el, $, materials) {
+  const mats = [...new Set([...materials, ...DEFAULT_MATERIALS])];
+  $('#materialList').replaceChildren(...mats.map((m) => el('option', { value: m })));
+}
+
 const imageFiles = (list) => [...(list || [])].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|gif|bmp)$/i.test(f.name));
 
 export class PrintHistory {
@@ -197,14 +203,19 @@ export class PrintHistory {
     this.entry = entry;
     this.clearPending();
     this.dropPhotos = new Set();
+    // M6: Steht das Modell in der Warteschlange, kommt das Material von dort und der Druck zählt sie herunter
+    const queue = entry ? null : this.ui.currentFile()?.meta.queue;
     $('#hDate').value = entry ? entry.date || '' : today();
-    $('#hMaterial').value = entry ? entry.material : '';
+    $('#hMaterial').value = entry ? entry.material : queue?.material || '';
     $('#hResult').value = entry ? entry.result : '';
     $('#hNotes').value = entry ? entry.note : '';
     $('#hSave').textContent = entry ? 'Speichern' : 'Eintragen';
     $('#hPhotoBox').classList.toggle('hidden', !this.canPhoto());
-    const mats = [...new Set([...this.ui.materials(), ...DEFAULT_MATERIALS])];
-    $('#materialList').replaceChildren(...mats.map((m) => el('option', { value: m })));
+    $('#hDequeueBox').classList.toggle('hidden', !queue);
+    $('#hDequeue').checked = !!queue;
+    $('#hDequeueText').textContent = !queue ? ''
+      : queue.count > 1 ? `Ein Stück weniger in der Warteschlange (noch ${queue.count - 1})` : 'Aus der Warteschlange nehmen';
+    fillMaterialList(el, $, this.ui.materials());
     this.renderFormPhotos();
     $('#hForm').classList.remove('hidden');
     $('#hAdd').classList.add('hidden');
@@ -261,6 +272,7 @@ export class PrintHistory {
       note: $('#hNotes').value,
     };
     if (this.editing) fields.id = this.editing;
+    else if (!$('#hDequeueBox').classList.contains('hidden') && $('#hDequeue').checked) fields.dequeue = true;
     const files = this.pending.map((p) => p.file);
     const drop = [...this.dropPhotos];
     this.busy = true;

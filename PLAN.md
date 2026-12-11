@@ -1,6 +1,6 @@
 # print-manager – Ausbauplan
 
-Repo: `belshina/print-manager`. Stand: 10.12.2026, M1 bis M5 umgesetzt, die zwei Lücken aus M4 als Pull Request.
+Repo: `belshina/print-manager`. Stand: 11.12.2026, M1 bis M5 samt den Lücken aus M4 umgesetzt, M6 (Warteschlange) als Pull Request.
 Regeln und Arbeitsweise stehen in `CLAUDE.md`.
 Der Print Manager deckt einen großen Teil von „Teil A – druckarchiv" aus `claude/3d-druck/PLAN.md` ab; dieser Plan beschreibt den weiteren Ausbau.
 
@@ -163,6 +163,44 @@ Umgesetzt am 10.12.2026 (`static/js/overhang.js`, Anbindung in `models.js`), Abn
 - Nebenbei bemerkt: `box_mesh` in `tests/test_index.py` erzeugt nach innen zeigende Dreiecke (für Maße
   und Dubletten egal), `test_overhang.py` dreht sie deshalb um.
 
+### M6 – Warteschlange (Pull Request)
+
+„Als Nächstes drucken“: Modelle vormerken und nach Material gruppiert abarbeiten. Baut auf M4 auf.
+
+**Daten** (in `library.json`, je Datei ein Feld `queue`, fehlt = nicht vorgemerkt):
+
+| Feld | Inhalt |
+|---|---|
+| `added` | Zeitpunkt der Aufnahme, bestimmt die Reihenfolge innerhalb eines Materials |
+| `material` | Freitext wie in der Druckhistorie, vorbelegt mit dem Material des letzten Drucks |
+| `count` | Stückzahl 1–999 |
+| `note` | Freitext, z. B. Farbe, für wen |
+
+- Steht bei den Notizen und wandert deshalb mit: umbenannte Datei, Dubletten zusammenführen (die Warteschlange
+  der behaltenen Datei gilt, sonst die älteste), Zurückholen.
+- **Alle Stellen, die Metadaten kennen**, wie bei M4: `META_FIELDS`, `normalize_meta`, `is_empty_meta`,
+  `_meta_view`, `merge_meta`. `/api/meta` darf `queue` nicht setzen, nur `/api/queue`.
+- `library.json` bekommt `version: 3`. Vor dem ersten Schreiben wird eine Datei mit Version 2 einmalig als
+  `library.vor-warteschlange.json` gesichert (Version 1 weiter als `library.vor-druckhistorie.json`).
+  Ältere Programmstände lesen die Datei weiter und lassen das Feld stehen.
+- Druck eintragen mit „aus der Warteschlange nehmen“ zählt die Stückzahl herunter, beim letzten Stück fällt
+  das Modell heraus. Beides in einem Schreibvorgang.
+- Reiner Text wie Notizen, deshalb auch mit `--host 0.0.0.0` änderbar. Es wird keine Datei bewegt.
+
+**Oberfläche:** Knopf „Warteschlange (n)“ in der Werkzeugleiste öffnet eine eigene Ansicht: Gruppen je Material
+(alphabetisch, „Material offen“ zuletzt), darin die älteste Vormerkung zuerst, mit Vorschaubild, Stückzahl, Notiz
+und den Knöpfen „Ansehen“, „✓ Gedruckt“ (öffnet „Druck eintragen“ vorbelegt) und „Entfernen“ (mit Rückgängig).
+In der Detailansicht „+ Als Nächstes drucken“ bzw. Material, Stück und Notiz zum Ändern. Auf der Kachel ein
+Hinweis, im Filter „Druckstatus“ der Eintrag „In der Warteschlange“. Die Suche findet Material und Notiz.
+
+**Abnahme:** Vormerken, ändern, entfernen und rückgängig machen. Zwei Stück vorgemerkt, zweimal gedruckt: erst
+1 übrig, dann draußen. Umbenannte Datei und zusammengeführte Dublette behalten die Vormerkung, Zurückholen stellt
+den alten Stand her. `library.json` aus M4 wird gesichert, nichts geht verloren. Ungültige Stückzahl wird
+abgelehnt.
+
+Umgesetzt am 11.12.2026 (`print_manager/print_queue.py`, `static/js/queue.js`), Abnahme in `tests/test_queue.py`
+und `tools/check_queue_ui.py` (echter Browser).
+
 ### Später
 
 Reihenfolge noch offen, jeweils erst nach Rücksprache beginnen:
@@ -172,7 +210,6 @@ Reihenfolge noch offen, jeweils erst nach Rücksprache beginnen:
 | Messwerkzeug | zwei Punkte anklicken, Abstand ablesen | – |
 | Schnittebene | ins Innere schauen, Ebene verschieben | – |
 | Druckkosten | Gramm × Filamentpreis + Strom, Gewicht aus G-Code | Preise und Strompreis |
-| Warteschlange | „Als Nächstes drucken", nach Material sortiert | baut auf M4 auf |
 | Auto-Tags | lokales Ollama schlägt Tags vor, King bestätigt | Modell und Adresse des Servers |
 | `print-designer` | eigene Teile erscheinen automatisch, „Variante erstellen" kopiert den `/teil`-Befehl | Ablageort der Teile |
 | Homebox | Filamentbestand anzeigen, QR-Code am Teil | Zugang zur API |
@@ -184,9 +221,9 @@ Fremde Dateien sind nicht vertrauenswürdig: Größenlimits beim Entpacken von 3
 
 ## Startprompt für Claude Code
 
-Alle Meilensteine sind umgesetzt. Den nächsten Schritt aus „Später“ wählt King; `<Idee>` ersetzen:
+Alle Meilensteine bis M6 sind umgesetzt. Den nächsten Schritt aus „Später“ wählt King; `<Idee>` ersetzen:
 
-> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M5 samt den Lücken aus M4 enthält und alle
+> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M6 samt den Lücken aus M4 enthält und alle
 > Tests durchlaufen. Setze dann aus „Später“ die Idee `<Idee>` um. Kläre vorher mit mir, was in der Spalte
 > „Vorher klären“ steht, und schreibe Vorgaben und Abnahme als neuen Meilenstein in `PLAN.md`.
 > Lege einen Pull Request gegen `main` an, merge ihn nicht und halte danach an.

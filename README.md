@@ -20,6 +20,8 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
 - **Bewertung** (1–5 Sterne), **Notizen** und **Tags** pro Datei.
 - **Druckhistorie mit Foto**: beliebig viele Drucke je Modell mit Datum, Material, Ergebnis
   (gut, geht so, misslungen), Notiz und Fotos.
+- **Warteschlange „Als Nächstes drucken“**: Modelle mit Material, Stückzahl und Notiz vormerken,
+  nach Material gruppiert abarbeiten; ein eingetragener Druck zählt die Stückzahl herunter.
 - **Index**: Beim Einlesen wird jede Datei einmal ausgewertet – Maße, Volumen, Oberfläche,
   Dreiecks- und Objektzahl, SHA-1 sowie Titel/Designer/Beschreibung aus 3MF. Danach werden nur
   neue oder geänderte Dateien (Größe oder Änderungszeit) neu berechnet. Fortschritt wird angezeigt;
@@ -109,6 +111,29 @@ Sicherung an: `.print-manager/library.vor-druckhistorie.json`.
 
 Fotos hochladen und entfernen, Einträge löschen und Zurückholen geht nur am Rechner selbst. Hochladen direkt vom Handy ist
 zurückgestellt, bis es einen Zugriffsschutz gibt (siehe `PLAN.md`).
+
+### Warteschlange
+
+In der Detailansicht merkt **+ Als Nächstes drucken** ein Modell vor. Das Material ist mit dem des letzten
+Drucks vorbelegt; Material, Stückzahl und Notiz lassen sich direkt dort ändern, **Herausnehmen** nimmt es wieder
+heraus. Vorgemerkte Modelle tragen auf der Kachel „⏱ Als Nächstes“, im Filter „Druckstatus“ gibt es
+**In der Warteschlange**, und die Suche findet auch Material und Notiz der Vormerkung.
+
+**Warteschlange (n)** in der Werkzeugleiste zeigt alle vorgemerkten Modelle, gruppiert nach Material
+(alphabetisch, „Material offen“ zuletzt), innerhalb eines Materials das zuerst vorgemerkte oben. So lässt sich
+alles mit derselben Rolle hintereinander drucken.
+
+- **✓ Gedruckt** öffnet „Druck eintragen“ mit dem Material aus der Warteschlange. Mit dem Häkchen
+  „Ein Stück weniger in der Warteschlange“ bzw. „Aus der Warteschlange nehmen“ zählt der Eintrag die Stückzahl
+  herunter, beim letzten Stück verschwindet das Modell aus der Liste. Das Häkchen erscheint auch, wenn man den
+  Druck in der Detailansicht über „+ Druck eintragen“ einträgt.
+- **Entfernen** nimmt das Modell heraus, **Rückgängig** in der Meldung stellt es samt Platz in der Reihenfolge
+  wieder her.
+- Die Vormerkung steht in `library.json` bei den Notizen. Sie bleibt beim Umbenennen und Verschieben erhalten
+  und wird beim Zusammenführen von Dubletten übernommen. Wie Notizen lässt sie sich auch von einem anderen Gerät
+  im Netz ändern.
+- Beim ersten Speichern nach dem Update legt der Print Manager einmalig eine Sicherung an:
+  `.print-manager/library.vor-warteschlange.json`.
 
 ### Überhang-Ampel
 

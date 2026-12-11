@@ -267,6 +267,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/prints": self.api_prints,
                 "/api/prints/photo": self.api_prints_photo,
                 "/api/prints/restore": self.api_prints_restore,
+                "/api/queue": self.api_queue,
             }.get(route)
             try:
                 if handler:
@@ -505,9 +506,10 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 return
             data = self._json_object()
             entry_id = str(data.pop("id", "") or "")
+            dequeue = bool(data.pop("dequeue", False))
             try:
                 if not entry_id:
-                    meta, entry_id = lib.add_print(rel, data)
+                    meta, entry_id = lib.add_print(rel, data, dequeue=dequeue)
                 elif data.pop("delete", False):
                     if not self._client_is_local():
                         return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
@@ -542,6 +544,21 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             except OSError as exc:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Foto nicht gespeichert: %s" % exc)
             self._json({"meta": meta, "removed": lib.removed(rel)})
+
+        # Warteschlange (M6): reiner Text wie Notizen, darum auch mit --host 0.0.0.0 änderbar
+        def api_queue(self):
+            lib = self._library()
+            if lib is None:
+                return
+            rel, full = self._resolve_file(lib)
+            if full is None:
+                return
+            data = self._json_object()
+            try:
+                meta = lib.set_queue(rel, None if data.pop("remove", False) else data)
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Speichern nicht möglich: %s" % exc)
+            self._json({"meta": meta})
 
         # Gelöschte Druckeinträge und entfernte Fotos (liegen im Papierkorb). Zurückholen bewegt
         # Fotos und ist deshalb wie das Entfernen nur am Rechner selbst möglich.

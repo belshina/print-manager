@@ -19,7 +19,7 @@ from tests.test_print_manager import png
 from print_manager.config import Config
 from print_manager.finder import filter_files
 from print_manager.history import MAX_PHOTO, HistoryError
-from print_manager.library import Library
+from print_manager.library import META_VERSION, Library
 from print_manager.server import AppState, create_server
 
 # Eigener Ordner: test_duplicates räumt den gemeinsamen aus test_index am Modulende weg
@@ -78,7 +78,7 @@ class LegacyTests(Base):
         backup = self.meta_dir / "library.vor-druckhistorie.json"
         self.assertEqual(backup.read_text(), self.raw)
         stored = self.stored()
-        self.assertEqual(stored["version"], 2)
+        self.assertEqual(stored["version"], META_VERSION)
         self.assertEqual(stored["files"]["halter.stl"]["prints"][0]["material"], "PLA")
         self.assertTrue(stored["files"]["halter.stl"]["printed"])  # für ältere Versionen
         self.assertEqual(stored["files"]["anderes.stl"], self.OLD["files"]["anderes.stl"])
