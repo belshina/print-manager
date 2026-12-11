@@ -37,6 +37,7 @@ ansteht, steht in `PLAN.md`, die Bedienung in `README.md`, Installation und Upda
 | `print_manager/finder.py` | Suche und Maßfilter |
 | `print_manager/duplicates.py` | Dubletten, Papierkorb |
 | `print_manager/server.py` | HTTP-API |
+| `print_manager/slicer.py` | Bambu Studio finden (Programm oder Flatpak) und Datei darin öffnen |
 | `print_manager/history.py` | Druckhistorie, Fotos, Protokoll gelöschter Einträge (`Removed`) |
 | `print_manager/print_queue.py` | Warteschlange „Als Nächstes drucken“ (Feld `queue` in `library.json`) |
 | `static/js/app.js`, `dupes.js` | Oberfläche, Dubletten-Ansicht |
@@ -56,6 +57,7 @@ python3 tools/check_dupes_ui.py           # Dubletten-Ansicht im Browser, brauch
 python3 tools/check_history_ui.py         # Druckhistorie: Zurückholen im Browser, braucht Playwright
 python3 tools/check_queue_ui.py           # Warteschlange im Browser, braucht Playwright
 python3 tools/check_overhang.py           # Überhang-Ampel im Browser, braucht Playwright
+python3 tools/check_slicer_ui.py          # Knopf „In Bambu Studio“ im Browser, braucht Playwright
 python3 tools/compare_viewer_dims.py      # Maße Server gegen Viewer, braucht Node.js und Playwright
 ```
 

@@ -40,6 +40,8 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
   Bewertung werden zusammengeführt, alles lässt sich zurückholen.
 - **Helles und dunkles Design**: Knopf oben rechts wechselt zwischen Hell, Dunkel und Automatisch (folgt der Systemeinstellung).
 - Dateien mit dem Standardprogramm (z. B. Slicer) öffnen oder im Dateimanager anzeigen.
+- **In Bambu Studio öffnen**: Knopf in der Detailansicht für 3MF, STL, OBJ, AMF und STEP, wenn Bambu Studio
+  installiert ist (als Programm oder als Flatpak `com.bambulab.BambuStudio`).
 - STEP, SCAD, FreeCAD, Blender, Resin-Dateien usw. werden mit aufgelistet (ohne 3D-Vorschau),
   damit auch dazu Notizen möglich sind.
 
@@ -86,6 +88,18 @@ Alternativ per pip/pipx: `pipx install .`
 
 Notizen werden beim Tippen automatisch gespeichert. Mit „📷 Als Vorschau“ wird die aktuelle
 3D-Ansicht als Kachelbild übernommen.
+
+### In Bambu Studio öffnen
+
+„In Bambu Studio“ in der Detailansicht öffnet die Datei direkt in Bambu Studio, auch wenn als
+Standardprogramm für STL oder 3MF etwas anderes eingestellt ist. Der Knopf erscheint nur, wenn Bambu Studio
+gefunden wird, und nur bei Dateitypen, die Bambu Studio laden kann (3MF, STL, OBJ, AMF, STEP).
+
+Gesucht wird zuerst ein Programm `bambu-studio` (oder `BambuStudio`) im Suchpfad, danach das Flatpak
+`com.bambulab.BambuStudio` (für den Benutzer oder systemweit installiert). Das Flatpak wird mit
+`flatpak run --file-forwarding` gestartet, so kommt es auch an Dateien außerhalb des persönlichen Ordners
+(etwa unter `/mnt`). Wie bei „Öffnen“ geht das nur am Rechner selbst, nicht über `--host`.
+Ob ein neu installiertes Bambu Studio erkannt wird, zeigt sich nach dem Neuladen der Seite.
 
 ### Druckhistorie
 
@@ -244,6 +258,7 @@ Die Tests der Überhang-Ampel (`tests/test_overhang.py`) rechnen mit Node.js und
 python3 tools/check_overhang.py [ORDNER FÜR SCREENSHOTS]   # Ampel: STL gegen 3MF, 1 Mio. Dreiecke
 python3 tools/check_dupes_ui.py [ORDNER FÜR SCREENSHOTS]   # Dubletten-Ansicht
 python3 tools/check_history_ui.py [ORDNER FÜR SCREENSHOTS] # Druckhistorie: Gelöschtes zurückholen
+python3 tools/check_slicer_ui.py [ORDNER FÜR SCREENSHOTS]  # Knopf „In Bambu Studio“ (mit Ersatzprogramm)
 ```
 
 Abgleich der Server-Maße mit dem Viewer (benötigt Node.js und Playwright mit Chromium):
@@ -256,7 +271,7 @@ python3 tools/compare_viewer_dims.py ~/3D-Druck  # eigene Sammlung
 Aufbau: `print_manager/` enthält einen kleinen HTTP-Server (`server.py`, nur Standardbibliothek),
 die Bibliotheks-/Metadatenverwaltung (`library.py`), den SQLite-Index (`index.py`), die
 Geometrie-Auswertung in reinem Python (`geometry.py`), Suche und Maßfilter (`finder.py`),
-die Dubletten-Erkennung samt Papierkorb (`duplicates.py`), die Druckhistorie mit Fotos (`history.py`) und das
+die Dubletten-Erkennung samt Papierkorb (`duplicates.py`), die Druckhistorie mit Fotos (`history.py`), den Start von Bambu Studio (`slicer.py`) und das
 Auslesen eingebetteter Vorschaubilder (`extract.py`). Die Überhang-Ampel rechnet im Browser
 (`static/js/overhang.js`).
 Die Oberfläche liegt in `print_manager/static/` und nutzt das mitgelieferte

@@ -1,6 +1,6 @@
 # print-manager – Ausbauplan
 
-Repo: `belshina/print-manager`. Stand: 11.12.2026, M1 bis M5 samt den Lücken aus M4 umgesetzt, M6 (Warteschlange) als Pull Request.
+Repo: `belshina/print-manager`. Stand: 11.12.2026, M1 bis M6 samt den Lücken aus M4 umgesetzt, dazu „In Bambu Studio öffnen“.
 Regeln und Arbeitsweise stehen in `CLAUDE.md`.
 Der Print Manager deckt einen großen Teil von „Teil A – druckarchiv" aus `claude/3d-druck/PLAN.md` ab; dieser Plan beschreibt den weiteren Ausbau.
 
@@ -163,7 +163,7 @@ Umgesetzt am 10.12.2026 (`static/js/overhang.js`, Anbindung in `models.js`), Abn
 - Nebenbei bemerkt: `box_mesh` in `tests/test_index.py` erzeugt nach innen zeigende Dreiecke (für Maße
   und Dubletten egal), `test_overhang.py` dreht sie deshalb um.
 
-### M6 – Warteschlange (Pull Request)
+### M6 – Warteschlange (umgesetzt)
 
 „Als Nächstes drucken“: Modelle vormerken und nach Material gruppiert abarbeiten. Baut auf M4 auf.
 
@@ -200,6 +200,21 @@ abgelehnt.
 
 Umgesetzt am 11.12.2026 (`print_manager/print_queue.py`, `static/js/queue.js`), Abnahme in `tests/test_queue.py`
 und `tools/check_queue_ui.py` (echter Browser).
+
+### Zwischendurch: In Bambu Studio öffnen (umgesetzt)
+
+Auf Kings Wunsch vom 11.12.2026, außerhalb der Reihenfolge. Knopf „In Bambu Studio“ in der Detailansicht.
+
+- Sucht `bambu-studio`/`BambuStudio` im Suchpfad, sonst das Flatpak `com.bambulab.BambuStudio`
+  (`~/.local/share/flatpak` oder `/var/lib/flatpak`). Kein Aufruf von `flatpak info`, nur ein Blick ins
+  Verzeichnis, damit `/api/state` schnell bleibt.
+- Flatpak-Start: `flatpak run --file-forwarding com.bambulab.BambuStudio @@ <Datei> @@`. Das Flatpak darf
+  laut Manifest `home`, `/media` und `/run/media` lesen; alles andere (z. B. `/mnt`) reicht das
+  Dokumentenportal durch.
+- Nur für lokale Aufrufe, nur für 3MF, STL, OBJ, AMF, STEP; Pfad über `lib.resolve`, Start ohne Shell.
+- Prüfung: `tests/test_slicer.py`, `tools/check_slicer_ui.py` (mit Ersatzskript statt Bambu Studio).
+  Mit dem echten Flatpak nur bei King prüfbar.
+- Offen: Andere Slicer (OrcaSlicer, PrusaSlicer) nach demselben Muster, falls gewünscht.
 
 ### Später
 
