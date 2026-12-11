@@ -101,6 +101,13 @@ def main():
         open_detail("Deckel.stl")
         check("ohne Gelöschtes kein Papierkorb", page.locator("#hRemoved").is_hidden())
 
+        def side_fits():
+            return page.evaluate("(() => { const s = document.querySelector('#detail .side');"
+                                 " return s.scrollLeft === 0 && s.scrollWidth <= s.clientWidth; })()")
+        page.click("#hAdd")
+        check("Formular passt ins Panel, nichts links abgeschnitten", side_fits())
+        page.click("#hCancel")
+
         # Eintrag löschen und mit „Rückgängig“ zurückholen
         page.locator('#hList li[data-id="%s"]' % b).get_by_title("Eintrag löschen").click()
         page.wait_for_selector("#toast button")
@@ -170,6 +177,10 @@ def main():
         page.set_viewport_size({"width": 420, "height": 850})
         page.locator("#hRemoved").scroll_into_view_if_needed()
         shot("dunkel-schmal-detail")
+        page.click("#hAdd")
+        check("schmal: Formular passt ins Panel", side_fits())
+        shot("dunkel-schmal-formular")
+        page.click("#hCancel")
         check("schmal: nichts ragt über den Rand",
               page.evaluate("document.documentElement.scrollWidth") <= 420)
         page.keyboard.press("Escape")

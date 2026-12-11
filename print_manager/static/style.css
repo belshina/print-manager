@@ -311,7 +311,8 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; color: var(--text); font-size: 14px; min-height: 0;
 }
 .history-form textarea { resize: vertical; min-height: 48px; flex: none; }
-.history-row { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+.history-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+.history-row input { min-width: 0; width: 100%; box-sizing: border-box; }
 .history-photo { display: flex; flex-direction: column; gap: 6px; }
 .photo-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .history-photo label.button { display: inline-block; color: var(--text); font-size: 14px; }

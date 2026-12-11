@@ -124,6 +124,9 @@ Nachgebessert am 10.12.2026, Abnahme in `tests/test_history.py` (`RestoreTests`,
    Eintrag bleibt bei der behaltenen Datei gelöscht, lässt sich dort aber ebenfalls zurückholen; beide
    teilen sich dann das Foto.
 
+- Nachtrag 11.12.2026: Das Formular „Druck eintragen“ war im breiten Fenster 36 px zu breit (Material-Feld
+  in der Grid-Spalte ohne `min-width: 0`). Beim Öffnen rutschte das Panel deshalb nach links und wirkte
+  abgeschnitten. Behoben, `tools/check_history_ui.py` prüft das jetzt.
 - **Grenze:** Fotos, die vor diesem Stand entfernt wurden, haben keinen Datensatz. Sie liegen weiter in
   `papierkorb/fotos/`, erscheinen aber nicht in der Oberfläche.
 
