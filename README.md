@@ -22,6 +22,10 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
   (gut, geht so, misslungen), Notiz und Fotos.
 - **Warteschlange „Als Nächstes drucken“**: Modelle mit Material, Stückzahl und Notiz vormerken,
   nach Material gruppiert abarbeiten; ein eingetragener Druck zählt die Stückzahl herunter.
+- **Eigene Teile aus print-designer**: zeigt die Teile deines print-designer-Klons mit Vorschaubild, Maßen und
+  Material, holt neue Teile per `git pull` und übernimmt sie in die Sammlung. Liegt eine Datei schon
+  inhaltsgleich in der Sammlung, wird sie nicht noch einmal kopiert. „Variante erstellen“ kopiert den
+  passenden `/teil`-Befehl für Claude Code.
 - **Index**: Beim Einlesen wird jede Datei einmal ausgewertet – Maße, Volumen, Oberfläche,
   Dreiecks- und Objektzahl, SHA-1 sowie Titel/Designer/Beschreibung aus 3MF. Danach werden nur
   neue oder geänderte Dateien (Größe oder Änderungszeit) neu berechnet. Fortschritt wird angezeigt;
@@ -149,6 +153,38 @@ alles mit derselben Rolle hintereinander drucken.
 - Beim ersten Speichern nach dem Update legt der Print Manager einmalig eine Sicherung an:
   `.print-manager/library.vor-warteschlange.json`.
 
+### Eigene Teile (print-designer)
+
+**Eigene Teile** in der Werkzeugleiste zeigt die Teile aus deinem lokalen Klon von
+[print-designer](https://github.com/belshina/print-designer): Vorschaubild (`renders/ansichten.png`), Titel und
+Zweck aus `spec.md`, Maße, Material, Gewicht und Prüfergebnis aus `bericht.md`, den letzten Druck und die
+Exportdateien. Eigene Teile stehen oben, Beispiele darunter. Beim ersten Öffnen trägst du den Ordner des Klons ein
+(den Ordner, in dem `teile/` liegt), später lässt er sich unter ⚙ ändern.
+
+- **Aktualisieren von GitHub:** Beim Öffnen der Ansicht (höchstens alle 5 Minuten) und mit **⟳ Von GitHub
+  aktualisieren** führt der Print Manager im Klon `git pull --ff-only` aus. Unter der Überschrift steht, wann
+  zuletzt aktualisiert wurde und von wann der letzte Stand ist; schlägt es fehl, steht dort die Meldung von git.
+  Die Anmeldung bei GitHub übernimmt git wie beim Holen im Terminal, im Print Manager liegt kein Passwort und
+  kein Token. Den Klon legst du einmalig selbst an (`git clone https://github.com/belshina/print-designer.git ~/print-designer`).
+  Ist der eingetragene Ordner kein git-Klon (z. B. als ZIP heruntergeladen), ist der Knopf gesperrt und die Zeile
+  nennt Grund und Befehl. Hast du im Klon etwas geändert, das
+  sich nicht ohne Zusammenführen holen lässt, bricht git mit Meldung ab und ändert nichts.
+- **In Sammlung übernehmen** kopiert die Exportdateien (STL, 3MF, STEP) nach `<Sammlung>/print-designer/<teil>/`,
+  mit dem Tag `print-designer` und einer Notiz, woher sie kommen. Vorher wird jede Datei über ihren Inhalt mit der
+  Sammlung verglichen:
+  - Liegt sie schon da, auch umbenannt oder in einem anderen Ordner, wird sie **nicht** kopiert.
+  - Wurde das Teil in print-designer geändert, kommt die neue Fassung mit Datum neben die alte, z. B.
+    `halter (2026-12-11).stl`. Nichts wird überschrieben. Die alte Fassung erscheint danach meist in der
+    Dubletten-Ansicht unter „Andere Größe“ oder „Gleiche Form“ und lässt sich dort aussortieren.
+- Der Zustand je Teil: **Neu**, **Geändert** (mindestens eine Datei ist neu oder anders) oder **In der Sammlung**.
+  **Alle neuen übernehmen** erledigt alle neuen und geänderten auf einmal.
+- **In Sammlung zeigen** öffnet die übernommenen Dateien in der Detailansicht.
+- **Variante erstellen** kopiert einen `/teil`-Befehl mit dem Namen des Teils, der Vorlage und den bisherigen
+  Parametern in die Zwischenablage. In Claude Code im print-designer einfügen und hinter „Ändern:“ schreiben,
+  was anders werden soll.
+- Der Klon wird nur gelesen, und das alles geht nur am Rechner selbst, nicht mit `--host 0.0.0.0` von einem
+  anderen Gerät.
+
 ### Überhang-Ampel
 
 **◭ Überhang** über der 3D-Ansicht färbt das Modell grau und alle Flächen rot, die so steil nach unten
@@ -212,7 +248,7 @@ print-manager [ORDNER] [--port 8765] [--no-browser] [--app] [--host 127.0.0.1]
 | Gelöschte Druckeinträge, entfernte Fotos (zum Zurückholen) | `<Ordner>/.print-manager/papierkorb/druckhistorie.json` |
 | Ausgeblendete Dubletten | `<Ordner>/.print-manager/dubletten.json` |
 | Papierkorb | `<Ordner>/.print-manager/papierkorb/` |
-| Einstellungen | `~/.config/print-manager/config.json` |
+| Einstellungen, Ordner des print-designer-Klons | `~/.config/print-manager/config.json` |
 | Vorschaubilder (Cache) | `~/.cache/print-manager/thumbs/` |
 | Index (Maße, Volumen, Hash …) | `~/.cache/print-manager/index/<kennung>.sqlite` |
 
@@ -227,7 +263,8 @@ Der Index liegt bewusst **nicht** im Speicherort: SQLite auf NAS- oder Sync-Ordn
 fehleranfällig, und der Index lässt sich jederzeit neu erzeugen. Wird die Datei gelöscht, baut
 der Print Manager sie beim nächsten Start neu auf. Der Inhalt der
 Originaldateien wird nie verändert. Verschoben werden Dateien nur, wenn du sie in der
-Dubletten-Ansicht in den Papierkorb legst, und Fotos der Druckhistorie, die du entfernst.
+Dubletten-Ansicht in den Papierkorb legst, und Fotos der Druckhistorie, die du entfernst. Neu hinzu kommen
+Dateien nur, wenn du ein Teil aus print-designer übernimmst.
 Endgültig gelöscht wird nichts.
 
 ### Wie die Maße berechnet werden
@@ -259,6 +296,7 @@ python3 tools/check_overhang.py [ORDNER FÜR SCREENSHOTS]   # Ampel: STL gegen 3
 python3 tools/check_dupes_ui.py [ORDNER FÜR SCREENSHOTS]   # Dubletten-Ansicht
 python3 tools/check_history_ui.py [ORDNER FÜR SCREENSHOTS] # Druckhistorie: Gelöschtes zurückholen
 python3 tools/check_slicer_ui.py [ORDNER FÜR SCREENSHOTS]  # Knopf „In Bambu Studio“ (mit Ersatzprogramm)
+python3 tools/check_designer_ui.py [ORDNER FÜR SCREENSHOTS] # Eigene Teile: übernehmen, git pull (braucht git)
 ```
 
 Abgleich der Server-Maße mit dem Viewer (benötigt Node.js und Playwright mit Chromium):
@@ -271,7 +309,7 @@ python3 tools/compare_viewer_dims.py ~/3D-Druck  # eigene Sammlung
 Aufbau: `print_manager/` enthält einen kleinen HTTP-Server (`server.py`, nur Standardbibliothek),
 die Bibliotheks-/Metadatenverwaltung (`library.py`), den SQLite-Index (`index.py`), die
 Geometrie-Auswertung in reinem Python (`geometry.py`), Suche und Maßfilter (`finder.py`),
-die Dubletten-Erkennung samt Papierkorb (`duplicates.py`), die Druckhistorie mit Fotos (`history.py`), den Start von Bambu Studio (`slicer.py`) und das
+die Dubletten-Erkennung samt Papierkorb (`duplicates.py`), die Druckhistorie mit Fotos (`history.py`), den Start von Bambu Studio (`slicer.py`), die eigenen Teile aus print-designer (`designer.py`) und das
 Auslesen eingebetteter Vorschaubilder (`extract.py`). Die Überhang-Ampel rechnet im Browser
 (`static/js/overhang.js`).
 Die Oberfläche liegt in `print_manager/static/` und nutzt das mitgelieferte
