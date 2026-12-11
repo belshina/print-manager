@@ -2,6 +2,7 @@
 import { fetchModel, ThumbnailRenderer, Viewer, disposeObject } from './models.js';
 import { Dupes } from './dupes.js';
 import { PrintHistory, fmtPrintDate } from './history.js';
+import { Queue, queueLabel } from './queue.js';
 
 const $ = (sel) => document.querySelector(sel);
 const PREFS_KEY = 'print-manager.prefs';
@@ -134,6 +135,7 @@ async function loadFiles() {
   state.scanning = data.scanning;
   fillFilters();
   render();
+  queue.refresh();
   clearTimeout(pollTimer);
   if (data.scanning) { pollProgress(); return; }
   loadDupes();
@@ -185,6 +187,7 @@ async function loadFilesQuiet() {
   state.scanning = data.scanning;
   fillFilters();
   render();
+  queue.refresh();
   await loadDupes();
 }
 
@@ -195,8 +198,16 @@ const dupes = new Dupes({
   fmtDims: (d) => fmtDims(d),
   loadThumb: (card) => loadThumb(card),
   reload: () => loadFilesQuiet(),
-  openFiles: (files, index) => { state.compare = true; state.view = files; openDetail(index); },
+  openFiles: (files, index) => openFiles(files, index),
 });
+
+// Detailansicht für eine eigene Liste (Dubletten-Gruppe, Warteschlange); print: gleich „Druck eintragen“ öffnen
+async function openFiles(files, index, print = false) {
+  state.compare = true;
+  state.view = files;
+  await openDetail(index);
+  if (print && currentFile() === files[index]) printHistory.openForm(null);
+}
 
 // M4: Druckhistorie mit Foto
 const printHistory = new PrintHistory({
@@ -205,6 +216,17 @@ const printHistory = new PrintHistory({
   applyMeta: (f, meta, materials) => applyMeta(f, meta, materials),
   materials: () => state.materials,
   local: () => !!state.info?.local,
+});
+
+// M6: Warteschlange „Als Nächstes drucken“
+const queue = new Queue({
+  $, el, api, toast, state, fmtDims: (d) => fmtDims(d),
+  currentFile: () => currentFile(),
+  applyMeta: (f, meta) => applyMeta(f, meta),
+  materials: () => state.materials,
+  loadThumb: (card) => loadThumb(card),
+  openFiles: (files, index, print) => openFiles(files, index, print),
+  closeOtherViews: () => { if (dupes.open) dupes.toggle(false); },
 });
 
 function fillFilters() {
@@ -229,7 +251,7 @@ function fillFilters() {
 function searchText(f) {
   const m = f.meta, x = f.index || {};
   return [f.path, m.notes, m.tags.join(' '), x.title, x.designer, x.description,
-    ...(m.prints || []).flatMap((e) => [e.material, e.note])]
+    ...(m.prints || []).flatMap((e) => [e.material, e.note]), m.queue?.material, m.queue?.note]
     .filter(Boolean).join(' ').toLowerCase();
 }
 
@@ -274,6 +296,7 @@ function applyFilters() {
     if (p.printed === 'yes' && !m.printed) return false;
     if (p.printed === 'no' && m.printed) return false;
     if (p.printed === 'notes' && !m.notes.trim()) return false;
+    if (p.printed === 'queue' && !m.queue) return false;
     if (p.printed === 'toobig' && !tooBig(f)) return false;
     if (fitBox && !fitsIn(f.index?.dims, fitBox)) return false;
     if (p.tag && !m.tags.some((t) => t.toLowerCase() === p.tag.toLowerCase())) return false;
@@ -336,7 +359,7 @@ function render() {
   }
 }
 
-const sig = (f) => [f.index ? f.index.status + (f.index.dims || []).join() : '-', state.info?.printer ? Object.values(state.info.printer).join() : '', f.mtime, f.size, f.meta.rating, (f.meta.prints || []).map((e) => e.id + e.result + (e.date || '')).join(), f.meta.notes.length, f.meta.tags.join(','), state.thumbVersion.get(f.path) || 0].join('|');
+const sig = (f) => [f.index ? f.index.status + (f.index.dims || []).join() : '-', state.info?.printer ? Object.values(state.info.printer).join() : '', f.mtime, f.size, f.meta.rating, (f.meta.prints || []).map((e) => e.id + e.result + (e.date || '')).join(), f.meta.notes.length, f.meta.tags.join(','), JSON.stringify(f.meta.queue), state.thumbVersion.get(f.path) || 0].join('|');
 
 // M4: Ergebnis des letzten Drucks (Einträge kommen neueste zuerst)
 const lastResult = (m) => (m.prints && m.prints[0] ? m.prints[0].result : '');
@@ -377,6 +400,7 @@ function makeCard(f) {
       el('div', { class: 'row' }, starsEl(m.rating),
         el('span', { class: 'note-ico' }, (m.notes.trim() ? '📝 ' : '') + fmtSize(f.size))),
       m.tags.length ? el('div', { class: 'tags' }, m.tags.slice(0, 4).map((t) => el('span', { class: 'tag' }, t))) : null,
+      m.queue ? el('div', { class: 'queue-tag', title: 'In der Warteschlange' + (m.queue.note ? ': ' + m.queue.note : '') }, queueLabel(m.queue)) : null,
     ));
   card.dataset.sig = sig(f);
   card._file = f;
@@ -473,6 +497,7 @@ function currentFile() { return state.view[state.current]; }
 async function openDetail(index) {
   if (index < 0 || index >= state.view.length) return;
   await flushNotes();
+  await queue.flush();
   state.current = index;
   const f = currentFile();
   $('#detail').classList.remove('hidden');
@@ -497,6 +522,7 @@ async function openDetail(index) {
 
 function closeDetail() {
   flushNotes();
+  queue.flush();
   $('#detail').classList.add('hidden');
   loadAbort?.abort();
   viewer?.clear();
@@ -505,6 +531,7 @@ function closeDetail() {
     state.compare = false;
     state.view = applyFilters();
     if (dupes.open) dupes.render(); // Notizen, Tags … können sich geändert haben
+    queue.refresh();
   }
 }
 
@@ -652,6 +679,7 @@ function renderMeta(f) {
     role: 'radio', 'aria-checked': String(i === m.rating),
     onclick: () => saveMeta(f, { rating: m.rating === i ? 0 : i }),
   }, '★')));
+  queue.renderDetail(f);
   printHistory.render(f);
   if (pendingNotes === null) $('#dNotes').value = m.notes;
   renderTags(f);
@@ -693,6 +721,7 @@ function applyMeta(f, meta, materials) {
     card.replaceWith(fresh);
     cards.set(f.path, fresh);
   }
+  queue.refresh();
 }
 
 function scheduleNotes() {
@@ -836,10 +865,11 @@ function bind() {
     } catch (err) { toast(err.message, true); }
   };
 
-  $('#dupesBtn').onclick = () => dupes.toggle();
+  $('#dupesBtn').onclick = () => { if (queue.open) queue.toggle(false); dupes.toggle(); };
+  $('#queueBtn').onclick = () => queue.toggle();
 
   let searchTimer;
-  $('#search').addEventListener('input', () => { if (dupes.open) dupes.toggle(false); clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); });
+  $('#search').addEventListener('input', () => { if (dupes.open) dupes.toggle(false); if (queue.open) queue.toggle(false); clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); });
 
   const p = state.prefs;
   document.querySelectorAll('#kindFilter .chip').forEach((b) => {
@@ -935,6 +965,7 @@ function bind() {
       else if (!$('#picker').classList.contains('hidden')) $('#picker').classList.add('hidden');
       else if (!$('#detail').classList.contains('hidden')) closeDetail();
       else if (dupes.open) dupes.toggle(false);
+      else if (queue.open) queue.toggle(false);
       return;
     }
     if (typing) return;

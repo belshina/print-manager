@@ -73,6 +73,7 @@
       <option value="yes">Schon gedruckt</option>
       <option value="no">Noch nicht gedruckt</option>
       <option value="notes">Mit Notizen</option>
+      <option value="queue">In der Warteschlange</option>
       <option value="toobig" id="toobigOpt">Zu groß für Drucker</option>
     </select>
     <div class="fit" id="fitBox" title="Nur Modelle zeigen, die in diesen Raum passen (Ausrichtung egal)">
@@ -107,6 +108,7 @@
       <svg viewBox="0 0 24 24" class="ico"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg>
       <input id="tileSize" type="range" min="140" max="360" step="10" value="210">
     </label>
+    <button id="queueBtn" class="chip" title="Vorgemerkte Modelle, nach Material sortiert">Warteschlange</button>
     <button id="dupesBtn" class="chip" title="Doppelte Dateien finden und aufräumen">Dubletten</button>
     <span class="count" id="count"></span>
   </section>
@@ -122,6 +124,7 @@
     </div>
     <div id="grid" class="grid"></div>
     <div id="dupes" class="dupes hidden"></div>
+    <div id="queue" class="dupes queue hidden"></div>
   </main>
 
   <!-- Detailansicht -->
@@ -167,6 +170,19 @@
 
         <div class="rating big" id="dRating" role="radiogroup" aria-label="Bewertung"></div>
 
+        <section class="queue-box" aria-labelledby="qTitle">
+          <div class="history-head">
+            <h3 id="qTitle">Warteschlange <span class="sub" id="qSince"></span></h3>
+            <button id="qAdd" class="mini" title="Für „Als Nächstes drucken“ vormerken">+ Als Nächstes drucken</button>
+            <button id="qRemove" class="mini hidden" title="Aus der Warteschlange nehmen">Herausnehmen</button>
+          </div>
+          <div id="qFields" class="queue-fields hidden">
+            <label>Material <input id="qMaterial" list="materialList" maxlength="60" placeholder="z. B. PETG schwarz"></label>
+            <label>Stück <input id="qCount" type="number" min="1" max="999" step="1"></label>
+            <label class="wide">Notiz <input id="qNote" maxlength="2000" placeholder="z. B. Farbe, für wen"></label>
+          </div>
+        </section>
+
         <section class="history" aria-labelledby="hTitle">
           <div class="history-head">
             <h3 id="hTitle">Druckhistorie <span class="sub" id="hCount"></span></h3>
@@ -185,6 +201,7 @@
                 <option value="misslungen">misslungen</option>
               </select>
             </label>
+            <label class="check hidden" id="hDequeueBox"><input id="hDequeue" type="checkbox"> <span id="hDequeueText"></span></label>
             <label>Notiz <textarea id="hNotes" rows="2" placeholder="z. B. Stützen, Temperatur, was beim nächsten Mal anders"></textarea></label>
             <div class="history-photo" id="hPhotoBox">
               <div class="photo-row">

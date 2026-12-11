@@ -44,6 +44,8 @@ def search_text(item):
              idx.get("title", ""), idx.get("designer", ""), idx.get("description", "")]
     for e in meta.get("prints") or []:  # M4: Material und Notizen der Druckeinträge
         parts += [e.get("material", ""), e.get("note", "")]
+    queue = meta.get("queue") or {}  # M6: Warteschlange
+    parts += [queue.get("material", ""), queue.get("note", "")]
     return " ".join(p for p in parts if p).lower()
 
 

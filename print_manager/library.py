@@ -20,6 +20,7 @@ from .duplicates import DuplicateError, Ignored, Trash, find_groups, free_name, 
 from .history import (LEGACY_ID, MAX_ENTRIES, MAX_PHOTOS, REMOVED_ID, HistoryError, Photos, Removed, blank_print,
                       is_plain, last_printed, new_id, normalize_fields, normalize_prints, prints_of, sorted_prints)
 from .index import Index, public_fields
+from .print_queue import normalize_queue_fields, now, queue_of
 
 # Endung -> (Typ, im Browser als 3D darstellbar)
 FILE_TYPES = {
@@ -47,8 +48,10 @@ FILE_TYPES = {
 
 META_DIRNAME = ".print-manager"
 META_FILENAME = "library.json"
-META_FIELDS = ("rating", "notes", "tags", "printed", "prints")
-META_VERSION = 2  # 2: Druckhistorie (M4)
+META_FIELDS = ("rating", "notes", "tags", "printed", "prints", "queue")
+META_VERSION = 3  # 2: Druckhistorie (M4), 3: Warteschlange (M6)
+# Sicherung vor dem ersten Schreiben im neuen Format, je nach Version der vorhandenen Datei
+BACKUP_NAMES = {1: "vor-druckhistorie", 2: "vor-warteschlange"}
 
 
 def file_hash(path: Path, chunk: int = 1 << 20) -> str:
@@ -88,12 +91,16 @@ def normalize_meta(raw: dict) -> dict:
     if "prints" in raw:
         out["prints"] = normalize_prints(raw["prints"])
         out["printed"] = bool(out["prints"])
+    if "queue" in raw:
+        queue = queue_of(raw)
+        if queue:
+            out["queue"] = queue
     return out
 
 
 def is_empty_meta(entry: dict) -> bool:
     return not (entry.get("rating") or entry.get("notes") or entry.get("tags") or entry.get("printed")
-                or entry.get("prints"))
+                or entry.get("prints") or entry.get("queue"))
 
 
 class Library:
@@ -176,8 +183,9 @@ class Library:
         except OSError:
             self._meta_mtime = None
 
-    def backup_path(self) -> Path:
-        return self.meta_path.with_name(self.meta_path.stem + ".vor-druckhistorie.json")
+    def backup_path(self, version: int = None) -> Path:
+        name = BACKUP_NAMES.get(self._disk_version if version is None else version, BACKUP_NAMES[1])
+        return self.meta_path.with_name(self.meta_path.stem + "." + name + ".json")
 
     def _backup_old_format(self) -> None:
         """Vor dem ersten Schreiben im neuen Format (M4) die alte Datei einmalig sichern."""
@@ -198,6 +206,7 @@ class Library:
             "printed": bool(prints),
             "prints": prints,
             "last_printed": last_printed(prints),
+            "queue": queue_of(entry),
             "updated": entry.get("updated"),
         }
 
@@ -209,6 +218,7 @@ class Library:
     def update_meta(self, rel: str, changes: dict) -> dict:
         changes = normalize_meta(changes)
         changes.pop("prints", None)  # Druckeinträge nur über add_print & Co.
+        changes.pop("queue", None)  # Warteschlange nur über set_queue
         printed = changes.pop("printed", None)
 
         def apply(entry):
@@ -265,8 +275,12 @@ class Library:
                 return e
         raise HistoryError("Diesen Druckeintrag gibt es nicht mehr – bitte die Ansicht aktualisieren.")
 
-    def add_print(self, rel: str, fields: dict) -> tuple:
-        """Neuen Druckeintrag anlegen. Liefert (Metadaten, Eintrags-ID)."""
+    def add_print(self, rel: str, fields: dict, dequeue: bool = False) -> tuple:
+        """Neuen Druckeintrag anlegen. Liefert (Metadaten, Eintrags-ID).
+
+        dequeue: ein Stück aus der Warteschlange (M6) abziehen, beim letzten das Modell herausnehmen.
+        Beides landet in einem Schreibvorgang.
+        """
         fields = normalize_fields(fields)
         entry = blank_print(new_id())
         entry.update(fields)
@@ -275,7 +289,35 @@ class Library:
         def change(prints):
             # Das alte Häkchen ohne Angaben wird vom ersten richtigen Eintrag abgelöst
             return [e for e in prints if not (e["id"] == LEGACY_ID and is_plain(e))] + [entry]
-        return self._prints_change(rel, change), entry["id"]
+
+        def apply(meta):
+            prints = change(prints_of(meta))
+            if len(prints) > MAX_ENTRIES:
+                raise HistoryError("Höchstens %d Einträge je Modell" % MAX_ENTRIES)
+            meta["prints"] = prints
+            meta["printed"] = True
+            queue = queue_of(meta)
+            if dequeue and queue:
+                if queue["count"] > 1:
+                    meta["queue"] = dict(queue, count=queue["count"] - 1)
+                else:
+                    meta.pop("queue", None)
+        return self._change(rel, apply), entry["id"]
+
+    # ------------------------------------------------------------ Warteschlange (M6)
+    def set_queue(self, rel: str, fields) -> dict:
+        """Modell in die Warteschlange stellen oder Angaben ändern; fields None nimmt es heraus."""
+        if fields is not None:
+            fields = normalize_queue_fields(fields)
+
+        def apply(entry):
+            if fields is None:
+                entry.pop("queue", None)
+                return
+            queue = queue_of(entry) or {"added": now(), "material": "", "count": 1, "note": ""}
+            queue.update(fields)
+            entry["queue"] = queue
+        return self._change(rel, apply)
 
     def update_print(self, rel: str, entry_id: str, fields: dict) -> dict:
         fields = normalize_fields(fields)
