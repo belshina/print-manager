@@ -39,10 +39,12 @@ ansteht, steht in `PLAN.md`, die Bedienung in `README.md`, Installation und Upda
 | `print_manager/server.py` | HTTP-API |
 | `print_manager/slicer.py` | Bambu Studio finden (Programm oder Flatpak) und Datei darin öffnen |
 | `print_manager/history.py` | Druckhistorie, Fotos, Protokoll gelöschter Einträge (`Removed`) |
+| `print_manager/designer.py` | Eigene Teile aus dem lokalen print-designer-Klon: lesen, übernehmen, `git pull` |
 | `print_manager/print_queue.py` | Warteschlange „Als Nächstes drucken“ (Feld `queue` in `library.json`) |
 | `static/js/app.js`, `dupes.js` | Oberfläche, Dubletten-Ansicht |
 | `static/js/history.js` | Druckhistorie in der Detailansicht, Zurückholen |
 | `static/js/queue.js` | Warteschlange: eigene Ansicht und Feld in der Detailansicht |
+| `static/js/designer.js` | Ansicht „Eigene Teile“ |
 | `static/js/models.js` | Laden und Anzeigen der 3D-Modelle |
 | `static/js/overhang.js` | Überhang-Ampel: Winkel je Dreieck, ohne three.js |
 
@@ -58,6 +60,7 @@ python3 tools/check_history_ui.py         # Druckhistorie: Zurückholen im Brows
 python3 tools/check_queue_ui.py           # Warteschlange im Browser, braucht Playwright
 python3 tools/check_overhang.py           # Überhang-Ampel im Browser, braucht Playwright
 python3 tools/check_slicer_ui.py          # Knopf „In Bambu Studio“ im Browser, braucht Playwright
+python3 tools/check_designer_ui.py        # Eigene Teile im Browser, braucht Playwright und git
 python3 tools/compare_viewer_dims.py      # Maße Server gegen Viewer, braucht Node.js und Playwright
 ```
 

@@ -46,6 +46,8 @@ class Config:
         "auto_thumbnail_max_mb": 80,
         # Bauraum für die Markierung „zu groß“ (Standard: Bambu Lab P1S)
         "printer": {"name": "P1S", "x": 256, "y": 256, "z": 256},
+        # Lokaler Klon von print-designer (M7), None = nicht eingerichtet
+        "designer": None,
     }
 
     def __init__(self, path: Path = None):
@@ -104,4 +106,14 @@ class Config:
                     raise ValueError("Maß %s muss zwischen 1 und 10000 mm liegen" % axis.upper())
                 out[axis] = round(value, 2)
         self.data["printer"] = out
+        self.save()
+
+    @property
+    def designer(self):
+        value = self.data.get("designer")
+        return value if isinstance(value, str) and value else None
+
+    def set_designer(self, path) -> None:
+        """Ordner des print-designer-Klons setzen (bereits geprüft) oder mit None/"" entfernen."""
+        self.data["designer"] = str(path) if path else None
         self.save()

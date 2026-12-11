@@ -109,6 +109,7 @@
       <input id="tileSize" type="range" min="140" max="360" step="10" value="210">
     </label>
     <button id="queueBtn" class="chip" title="Vorgemerkte Modelle, nach Material sortiert">Warteschlange</button>
+    <button id="designerBtn" class="chip hidden" title="Teile aus deinem print-designer ansehen und übernehmen">Eigene Teile</button>
     <button id="dupesBtn" class="chip" title="Doppelte Dateien finden und aufräumen">Dubletten</button>
     <span class="count" id="count"></span>
   </section>
@@ -125,6 +126,7 @@
     <div id="grid" class="grid"></div>
     <div id="dupes" class="dupes hidden"></div>
     <div id="queue" class="dupes queue hidden"></div>
+    <div id="designer" class="dupes designer hidden"></div>
   </main>
 
   <!-- Detailansicht -->
@@ -292,6 +294,11 @@
         </div>
         <p class="hint">Ein Modell gilt als zu groß, wenn es in keiner Ausrichtung (90°-Drehungen) in diesen Raum passt.
           Voreinstellung: Bambu Lab P1S, 256 × 256 × 256 mm.</p>
+      </fieldset>
+      <fieldset>
+        <legend>print-designer (eigene Teile)</legend>
+        <label>Ordner <input id="dsPath" spellcheck="false" placeholder="~/print-designer"></label>
+        <p class="hint">Dein lokaler Klon von print-designer, also der Ordner mit <code>teile/</code>. Leer lassen, wenn du ihn nicht nutzt.</p>
       </fieldset>
       <p class="hint" id="indexHint"></p>
       <div class="picker-foot">

@@ -1,6 +1,6 @@
 # print-manager – Ausbauplan
 
-Repo: `belshina/print-manager`. Stand: 11.12.2026, M1 bis M6 samt den Lücken aus M4 umgesetzt, dazu „In Bambu Studio öffnen“.
+Repo: `belshina/print-manager`. Stand: 11.12.2026, M1 bis M6 samt den Lücken aus M4 umgesetzt, dazu „In Bambu Studio öffnen“. M7 (eigene Teile aus print-designer) als Pull Request.
 Regeln und Arbeitsweise stehen in `CLAUDE.md`.
 Der Print Manager deckt einen großen Teil von „Teil A – druckarchiv" aus `claude/3d-druck/PLAN.md` ab; dieser Plan beschreibt den weiteren Ausbau.
 
@@ -216,6 +216,48 @@ Auf Kings Wunsch vom 11.12.2026, außerhalb der Reihenfolge. Knopf „In Bambu S
   Mit dem echten Flatpak nur bei King prüfbar.
 - Offen: Andere Slicer (OrcaSlicer, PrusaSlicer) nach demselben Muster, falls gewünscht.
 
+### M7 – Eigene Teile aus print-designer (Pull Request)
+
+Die Teile aus `belshina/print-designer` (`teile/<name>/`) im Print Manager sehen und in die Sammlung holen,
+ohne dass doppelte Dateien entstehen. Geklärt mit King am 11.12.2026:
+
+- **Zugriff über den lokalen Klon.** print-designer ist ein privates Repo, ohne Anmeldung liefert GitHub nichts.
+  King hat den Klon auf demselben Rechner (holt ihn ohnehin per `git pull`). Der Ordner wird unter ⚙ eingetragen
+  (`config.json`, Schlüssel `designer`), „Von GitHub holen“ führt `git pull --ff-only` aus. Kein Token im Print
+  Manager; `GIT_TERMINAL_PROMPT=0`, damit git nie auf eine Eingabe wartet; Zeitlimit 120 s.
+- **Übernehmen kopiert** die Exporte (STL, 3MF, STEP) nach `<Sammlung>/print-designer/<teil>/`, mit Tag
+  `print-designer` und Notiz „Aus print-designer: teile/<teil> – <Titel>“ samt Zweck.
+- **Dublettenprüfung beim erneuten Holen** über den SHA-1 aus dem Index: Liegt eine inhaltsgleiche Datei schon
+  irgendwo in der Sammlung, wird nicht kopiert. Eine geänderte Fassung kommt als `<name> (JJJJ-MM-TT).<endung>`
+  neben die alte, nie wird überschrieben (Kopie über Temp-Datei und `os.link`). Gleiche Form mit anderem Inhalt
+  erkennt danach die Dubletten-Ansicht (M3).
+- Gelesen wird aus `spec.md` (Titel, Zweck, „Beispielteil“, Druckhistorie), `bericht.md` (Prüfergebnis, Maße,
+  Gewicht, Material, Parameter), `modell.py` (Vorlage), `renders/ansichten.png` (Vorschau), `export/`.
+- **Variante erstellen** kopiert einen `/teil`-Befehl („Variante von teile/<name> (<Titel>), Vorlage <v>“, die
+  bisherigen Parameter und „Ändern: “) in die Zwischenablage.
+- Der Klon gilt als fremde Datei: Teilenamen nur `[A-Za-z0-9._-]`, keine Verknüpfungen, Textdateien höchstens
+  256 KB, Vorschau höchstens 10 MB und nur PNG, Export höchstens 500 MB, höchstens 1000 Teile. Ein defektes Teil
+  hält die Liste nicht auf.
+- Alles unter `/api/designer*` nur für lokale Aufrufe: liest außerhalb der Sammlung, kopiert und startet git.
+- `library.json` ändert ihr Format nicht.
+
+**Oberfläche:** Knopf „Eigene Teile“ (nur am Rechner selbst). Ohne eingetragenen Ordner eine Eingabe mit
+Vorschlag (übliche Orte wie `~/print-designer`). Sonst Kacheln mit Vorschaubild, Zustand (Neu, Geändert, In der
+Sammlung, Nicht gebaut), Prüffehler, Maße, Material, Gewicht, Zweck, letztem Druck und den Exportdateien mit
+Punkt „in der Sammlung“; Knöpfe „In Sammlung übernehmen“, „In Sammlung zeigen“, „Variante erstellen“, oben
+„Von GitHub holen“ und „Alle neuen übernehmen (n)“. Eigene Teile oben, Beispiele darunter.
+
+**Abnahme:** Ordner eintragen, falscher Ordner wird abgelehnt. Teil übernehmen, zweites Übernehmen kopiert nichts.
+Umbenannte Kopie in der Sammlung zählt als vorhanden. Nach einer Änderung auf GitHub holt „Von GitHub holen“ den
+neuen Stand, die neue Fassung kommt neben die alte, die alte bleibt unverändert. Fremde Pfade (`../`,
+Verknüpfungen) werden abgelehnt.
+
+Umgesetzt am 11.12.2026 (`print_manager/designer.py`, `static/js/designer.js`), Abnahme in
+`tests/test_designer.py` und `tools/check_designer_ui.py` (echter Browser, mit lokalem git-Remote statt GitHub).
+- Offen: Mit Kings echtem Klon und seiner git-Anmeldung prüfen (SSH-Schlüssel mit Passphrase ohne laufenden
+  Agent scheitert mit Meldung, statt nachzufragen).
+- Idee: „Variante erstellen“ auch in der Detailansicht einer übernommenen Datei.
+
 ### Später
 
 Reihenfolge noch offen, jeweils erst nach Rücksprache beginnen:
@@ -226,7 +268,6 @@ Reihenfolge noch offen, jeweils erst nach Rücksprache beginnen:
 | Schnittebene | ins Innere schauen, Ebene verschieben | – |
 | Druckkosten | Gramm × Filamentpreis + Strom, Gewicht aus G-Code | Preise und Strompreis |
 | Auto-Tags | lokales Ollama schlägt Tags vor, King bestätigt | Modell und Adresse des Servers |
-| `print-designer` | eigene Teile erscheinen automatisch, „Variante erstellen" kopiert den `/teil`-Befehl | Ablageort der Teile |
 | Homebox | Filamentbestand anzeigen, QR-Code am Teil | Zugang zur API |
 | ZIP-Inhalte | Modelle in ZIP-Dateien anzeigen | niedrige Priorität, ZIPs sind in der Sammlung extrem selten |
 
@@ -236,9 +277,9 @@ Fremde Dateien sind nicht vertrauenswürdig: Größenlimits beim Entpacken von 3
 
 ## Startprompt für Claude Code
 
-Alle Meilensteine bis M6 sind umgesetzt. Den nächsten Schritt aus „Später“ wählt King; `<Idee>` ersetzen:
+Alle Meilensteine bis M7 sind umgesetzt. Den nächsten Schritt aus „Später“ wählt King; `<Idee>` ersetzen:
 
-> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M6 samt den Lücken aus M4 enthält und alle
+> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M7 samt den Lücken aus M4 enthält und alle
 > Tests durchlaufen. Setze dann aus „Später“ die Idee `<Idee>` um. Kläre vorher mit mir, was in der Spalte
 > „Vorher klären“ steht, und schreibe Vorgaben und Abnahme als neuen Meilenstein in `PLAN.md`.
 > Lege einen Pull Request gegen `main` an, merge ihn nicht und halte danach an.

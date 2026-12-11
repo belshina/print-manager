@@ -13,12 +13,12 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import APP_NAME, __version__, slicer
+from . import APP_NAME, __version__, designer, slicer
 from .config import Config, cache_dir
 from .extract import embedded_thumbnail, file_details, image_mime
 from .finder import filter_files
 from .history import MAX_PHOTO, PHOTO_TYPES, HistoryError
-from .library import FILE_TYPES, Library
+from .library import FILE_TYPES, Library, file_hash
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_THUMB_UPLOAD = 4 * 1024 * 1024
@@ -237,6 +237,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                     "/api/trash": self.api_trash,
                     "/api/photo": self.api_photo_get,
                     "/api/prints/removed": self.api_prints_removed,
+                    "/api/designer": self.api_designer,
+                    "/api/designer/render": self.api_designer_render,
                 }.get(route)
                 if handler:
                     return handler()
@@ -269,6 +271,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/prints/photo": self.api_prints_photo,
                 "/api/prints/restore": self.api_prints_restore,
                 "/api/queue": self.api_queue,
+                "/api/designer/import": self.api_designer_import,
+                "/api/designer/pull": self.api_designer_pull,
             }.get(route)
             try:
                 if handler:
@@ -310,6 +314,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "index_file": str(lib.index.db_path) if lib else None,
                 "printer": state.config.printer,
                 "slicer": slicer.info() if self._client_is_local() else None,
+                "designer": state.config.designer if self._client_is_local() else None,
             })
 
         def api_files(self):
@@ -694,7 +699,99 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 raise ValueError("JSON-Objekt erwartet")
             if "printer" in data:
                 state.config.set_printer(data["printer"])
-            self._json({"printer": state.config.printer})
+            if "designer" in data:
+                value = str(data["designer"] or "").strip()
+                state.config.set_designer(str(designer.check_repo(value)) if value else None)
+            self._json({"printer": state.config.printer, "designer": state.config.designer})
+
+        # ---------------------------------------------------------- Eigene Teile (M7)
+        # Liest einen Ordner außerhalb der Sammlung und startet git, darum nur am Rechner selbst.
+        def _designer_repo(self):
+            if not self._client_is_local():
+                self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+                return None
+            path = state.config.designer
+            if not path:
+                self._error(HTTPStatus.CONFLICT, "Der Ordner von print-designer ist noch nicht eingetragen (⚙)")
+                return None
+            try:
+                return designer.check_repo(path)
+            except designer.DesignerError as exc:
+                self._error(HTTPStatus.CONFLICT, str(exc))
+                return None
+
+        def _library_hashes(self, lib):
+            with lib._lock:
+                return lib._hashes()
+
+        def api_designer(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            path = state.config.designer
+            out = {"repo": path, "parts": [], "error": None, "suggestions": [], "target": designer.TARGET_DIR,
+                   "scanning": bool(state.library and state.library.scanning)}
+            if not path:
+                out["suggestions"] = designer.suggest()
+                return self._json(out)
+            try:
+                repo = designer.check_repo(path)
+                parts = designer.list_parts(repo)
+            except designer.DesignerError as exc:
+                out["error"] = str(exc)
+                return self._json(out)
+            lib = state.library
+            if lib is not None:
+                designer.with_status(parts, repo, self._library_hashes(lib), file_hash)
+            for part in parts:
+                part["prompt"] = designer.variant_prompt(part)
+            out["parts"] = parts
+            self._json(out)
+
+        def api_designer_render(self):
+            repo = self._designer_repo()
+            if repo is None:
+                return
+            try:
+                data = designer.read_render(repo, self._param("name", ""))
+            except (designer.DesignerError, OSError):
+                return self._error(HTTPStatus.NOT_FOUND, "Vorschaubild nicht gefunden")
+            self._send(HTTPStatus.OK, data, "image/png", {"Cache-Control": "no-cache"})
+
+        def api_designer_import(self):
+            repo = self._designer_repo()
+            if repo is None:
+                return
+            lib = self._library()
+            if lib is None:
+                return
+            name = str(self._json_object().get("name") or "")
+            try:
+                result = designer.import_part(repo, name, lib.root, self._library_hashes(lib), file_hash)
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "Übernehmen nicht möglich: %s" % exc)
+            lib.scan()  # wertet nur die neuen Dateien aus
+            added = [r["path"] for r in result if r["action"] in ("neu", "version")]
+            if added:
+                info = designer.part_info(designer.part_dir(repo, name))
+                note = "Aus print-designer: teile/%s – %s" % (info["name"], info["title"])
+                if info["purpose"]:
+                    note += "\n" + info["purpose"]
+                for rel in added:
+                    meta = lib.get_meta(rel)
+                    changes = {"tags": meta["tags"] + [designer.TAG]}
+                    if not meta["notes"]:
+                        changes["notes"] = note
+                    try:
+                        lib.update_meta(rel, changes)
+                    except OSError:
+                        pass  # Datei ist kopiert, nur die Notiz fehlt
+            self._json({"result": result})
+
+        def api_designer_pull(self):
+            repo = self._designer_repo()
+            if repo is None:
+                return
+            self._json(designer.git_pull(repo))
 
         def api_shutdown(self):
             if not self._client_is_local():
