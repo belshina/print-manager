@@ -153,7 +153,9 @@ def main():
         page.fill("#dTags", "Dek")
         settle()
         check("Tippen allein speichert nichts", tags("B Deckel.stl") == ["Deko"])
+        check("Hinweis „noch nicht gespeichert“ sichtbar", page.is_visible("#dTagsHint"))
         page.fill("#dTags", "")
+        check("Hinweis weg bei leerem Feld", not page.is_visible("#dTagsHint"))
 
         # Rücktaste im leeren Feld löscht nichts
         page.click("#dTags")
@@ -173,6 +175,27 @@ def main():
         page.press("#dTags", "Enter")
         settle()
         check("vorhandener Tag (andere Schreibweise) nicht doppelt", tags("B Deckel.stl") == ["Deko", "Extern", "Grau"])
+
+        # Liste wird im Hintergrund neu geladen (Einlesen läuft, neue Datei davor): die Detailansicht bleibt
+        # bei ihrer Datei, Tags landen dort und werden sofort angezeigt – nicht bei der Datei auf dem alten Platz
+        write_binary_stl(root / "0 Neu.stl", *box_mesh(10, 10, 10))
+        page.evaluate("document.querySelector('#rescanBtn').click()")
+        wait(lambda: any(f["path"] == "0 Neu.stl" for f in lib.files()), "neue Datei eingelesen")
+        page.wait_for_selector(".card:has-text('0 Neu.stl')")
+        settle()
+        page.fill("#dTags", "Nachher")
+        page.press("#dTags", "Enter")
+        wait(lambda: "Nachher" in tags("B Deckel.stl"), "Tag nach dem Neuladen bei derselben Datei")
+        check("Datei auf dem alten Platz unverändert", tags("A Halter.stl") == ["PLA", "Werkstatt"])
+        page.wait_for_function("[...document.querySelectorAll('#dTagsBox .tag')].some((t) => t.textContent.includes('Nachher'))")
+        check("Tag sofort angezeigt", "Nachher" in shown_tags())
+        page.locator("#dTagsBox .tag", has_text="Nachher").get_by_role("button").click()
+        wait(lambda: "Nachher" not in tags("B Deckel.stl"), "× nach dem Neuladen")
+        page.click("#nextBtn")
+        page.wait_for_function("document.querySelector('#dName').textContent === 'C Clip.stl'")
+        check("„weiter“ führt zur Nachbardatei", True)
+        page.click("#prevBtn")
+        page.wait_for_function("document.querySelector('#dName').textContent === 'B Deckel.stl'")
 
         # × entfernt genau diesen Tag
         page.locator("#dTagsBox .tag", has_text="Extern").get_by_role("button").click()

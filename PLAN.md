@@ -222,7 +222,14 @@ Kings Meldung vom 12.12.2026: Ein Tag landete manchmal zusätzlich bei der näch
 verloren. Ursachen: Das Tag-Feld speicherte beim Verlassen („change“, in Firefox erst beim Blur), halb
 Getipptes blieb beim Wechsel der Datei im Feld stehen, die Rücktaste im leeren Feld löschte den letzten Tag,
 und die Oberfläche schickte immer die ganze Tag-Liste (veralteter Stand überschrieb neuere Tags).
+Hauptursache: Die Detailansicht merkte sich ihre Datei nur über den Platz in der Liste. Lädt die Liste im
+Hintergrund neu (Einlesen/Index läuft, „Neu einlesen“) und kommt eine Datei davor dazu, zeigte der Platz
+auf die Nachbardatei – Tags und Bewertung landeten dort.
 
+- Detailansicht merkt sich den Pfad (`state.currentPath`), `currentFile()` sucht die Datei nach dem Neuladen
+  wieder; gespeicherte Metadaten werden auch auf das neue Objekt übertragen und sofort angezeigt.
+- Solange getippter Text nicht übernommen ist, steht darunter „Noch nicht gespeichert – mit Enter oder Komma
+  übernehmen“.
 - Tags nur per Enter, Komma oder Auswahl aus der Vorschlagsliste, immer für die Datei, der das Feld gehört
   (`dataset.path`). Beim Wechsel, Schließen und Neuladen wird das Feld geleert. Entfernen nur über das ×.
 - `/api/meta` kennt `add_tags` und `remove_tags`; der Server ergänzt bzw. entfernt einzeln auf dem

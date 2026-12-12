@@ -403,3 +403,4 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
   .queue-item .thumb { width: 56px; height: 56px; }
   .queue-actions { grid-column: 1 / -1; justify-content: flex-start; }
 }
+.tag-hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
