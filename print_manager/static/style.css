@@ -437,3 +437,4 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 }
 .grid > .welcome { grid-column: 1 / -1; }
 .designer-status.error .sub { display: block; margin-top: 4px; }
+.tag-hint { color: var(--muted); font-size: 12px; margin-top: 4px; }

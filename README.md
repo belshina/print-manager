@@ -17,7 +17,8 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
 - **Eingebettete Vorschaubilder** aus 3MF (PrusaSlicer, Bambu Studio, OrcaSlicer, Cura),
   G-Code und binärem G-Code (`.bgcode`) werden direkt genutzt.
 - **Druckinfos** aus G-Code: Slicer, Druckzeit, Filamentmenge, Material, Schichthöhe, Temperaturen …
-- **Bewertung** (1–5 Sterne), **Notizen** und **Tags** pro Datei.
+- **Bewertung** (1–5 Sterne), **Notizen** und **Tags** pro Datei. Ein Tag wird mit Enter, Komma oder
+  per Klick in der Vorschlagsliste ergänzt, vorhandene Tags bleiben stehen; entfernt wird nur über das ×.
 - **Druckhistorie mit Foto**: beliebig viele Drucke je Modell mit Datum, Material, Ergebnis
   (gut, geht so, misslungen), Notiz und Fotos.
 - **Warteschlange „Als Nächstes drucken“**: Modelle mit Material, Stückzahl und Notiz vormerken,

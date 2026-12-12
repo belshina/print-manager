@@ -146,7 +146,7 @@ export class PrintHistory {
   setRemoved(f, items) {
     if (!items) return;
     this.removed = { path: f.path, items };
-    if (this.ui.currentFile() === f) this.renderRemoved(f);
+    if (this.ui.currentFile()?.path === f.path) this.renderRemoved(this.ui.currentFile());
   }
 
   // Gelöschte Einträge und entfernte Fotos dieser Datei, aufklappbar unter der Historie

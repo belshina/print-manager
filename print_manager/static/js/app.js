@@ -208,7 +208,7 @@ async function openFiles(files, index, print = false) {
   state.compare = true;
   state.view = files;
   await openDetail(index);
-  if (print && currentFile() === files[index]) printHistory.openForm(null);
+  if (print && isCurrent(files[index])) printHistory.openForm(null);
 }
 
 // M4: Druckhistorie mit Foto
@@ -549,13 +549,24 @@ let loadAbort = null;
 let notesTimer = null;
 let pendingNotes = null;
 
-function currentFile() { return state.view[state.current]; }
+// Die Detailansicht merkt sich ihre Datei über den Pfad. Wird die Liste im Hintergrund neu geladen (Einlesen,
+// Index, Neu einlesen), stehen dort neue Objekte, womöglich auf anderen Plätzen – der Platz allein zeigte
+// dann auf eine andere Datei, und Tags oder Bewertung landeten dort.
+function currentFile() {
+  const f = state.view[state.current];
+  if (!state.currentPath || f?.path === state.currentPath) return f;
+  const i = state.view.findIndex((x) => x.path === state.currentPath);
+  if (i >= 0) { state.current = i; return state.view[i]; }
+  return state.files.find((x) => x.path === state.currentPath); // aus der Ansicht gefiltert: trotzdem dieselbe
+}
+const isCurrent = (f) => !!f && currentFile()?.path === f.path;
 
 async function openDetail(index) {
   if (index < 0 || index >= state.view.length) return;
   await flushNotes();
   await queue.flush();
   state.current = index;
+  state.currentPath = state.view[index].path;
   const f = currentFile();
   $('#detail').classList.remove('hidden');
   $('#dName').textContent = f.name;
@@ -572,7 +583,7 @@ async function openDetail(index) {
   state.lastDetails = {};
   renderInfo(f, null, {});
   api('/api/details?path=' + enc(f.path)).then((d) => {
-    if (currentFile() === f) { state.lastDetails = d.info; renderInfo(f, viewerStats, d.info); }
+    if (isCurrent(f)) { state.lastDetails = d.info; renderInfo(f, viewerStats, d.info); }
   }).catch(() => {});
   loadViewer(f);
 }
@@ -580,10 +591,13 @@ async function openDetail(index) {
 function closeDetail() {
   flushNotes();
   queue.flush();
+  $('#dTags').value = '';
+  updateTagHint();
   $('#detail').classList.add('hidden');
   loadAbort?.abort();
   viewer?.clear();
   state.current = -1;
+  state.currentPath = null;
   if (state.compare) {
     state.compare = false;
     state.view = applyFilters();
@@ -745,11 +759,39 @@ function renderMeta(f) {
 function renderTags(f) {
   const box = $('#dTagsBox');
   const input = $('#dTags');
+  // Das Eingabefeld gehört immer genau einer Datei: halb Getipptes wandert nie zur nächsten mit
+  if (input.dataset.path !== f.path) { input.value = ''; input.dataset.path = f.path; }
+  updateTagHint();
   box.querySelectorAll('.tag').forEach((t) => t.remove());
   for (const t of f.meta.tags) {
     box.insertBefore(el('span', { class: 'tag' }, t,
-      el('button', { title: 'Tag entfernen', onclick: () => saveMeta(f, { tags: f.meta.tags.filter((x) => x !== t) }) }, '×')), input);
+      el('button', { title: 'Tag entfernen', onclick: () => saveMeta(f, { remove_tags: [t] }) }, '×')), input);
   }
+}
+
+// Datei, zu der das Tag-Feld gerade gehört – nur bei offener Detailansicht derselben Datei
+function tagTarget() {
+  const f = currentFile();
+  const input = $('#dTags');
+  if (!f || $('#detail').classList.contains('hidden') || input.dataset.path !== f.path) return null;
+  return f;
+}
+
+// Hinweis, solange getippter Text noch nicht als Tag übernommen ist
+function updateTagHint() {
+  $('#dTagsHint').classList.toggle('hidden', !$('#dTags').value.trim());
+}
+
+// Einen Tag ergänzen; vorhandene Tags bleiben immer erhalten (der Server fügt nur hinzu)
+function addTag(value) {
+  const input = $('#dTags');
+  const v = value.trim().replace(/,+$/, '').trim();
+  const f = tagTarget();
+  input.value = '';
+  updateTagHint();
+  if (!f || !v) return;
+  if (f.meta.tags.some((t) => t.toLowerCase() === v.toLowerCase())) return;
+  saveMeta(f, { add_tags: [v] });
 }
 
 async function saveMeta(f, changes) {
@@ -757,8 +799,8 @@ async function saveMeta(f, changes) {
     const res = await api('/api/meta?path=' + enc(f.path), { method: 'POST', json: changes });
     state.tags = res.tags;
     applyMeta(f, res.meta);
-    if (currentFile() === f) $('#savedHint').textContent = 'gespeichert ✓';
-    if ('tags' in changes) fillFilters();
+    if (isCurrent(f)) $('#savedHint').textContent = 'gespeichert ✓';
+    if ('add_tags' in changes || 'remove_tags' in changes) fillFilters();
   } catch (err) {
     toast('Speichern fehlgeschlagen: ' + err.message, true);
   }
@@ -767,8 +809,11 @@ async function saveMeta(f, changes) {
 // Neue Metadaten einer Datei übernehmen: Detailansicht und Kachel auffrischen
 function applyMeta(f, meta, materials) {
   f.meta = meta;
+  // f kann aus einer älteren Liste stammen: das aktuelle Objekt derselben Datei mitziehen
+  const live = state.files.find((x) => x.path === f.path);
+  if (live && live !== f) { live.meta = meta; f = live; }
   if (materials) { state.materials = materials; fillFilters(); }
-  if (currentFile() === f) renderMeta(f);
+  if (isCurrent(f)) renderMeta(currentFile());
   const card = cards.get(f.path);
   if (card) {
     const fresh = makeCard(f);
@@ -956,22 +1001,23 @@ function bind() {
   $('#nextBtn').onclick = () => openDetail(state.current + 1);
   $('#dNotes').addEventListener('input', scheduleNotes);
   $('#dNotes').addEventListener('blur', flushNotes);
+  // Tags werden nur auf ausdrücklichen Wunsch gesetzt: Enter, Komma oder ein Klick in der Vorschlagsliste.
+  // Kein Speichern beim Verlassen des Felds (Firefox meldet „change“ erst dann, womöglich schon bei der
+  // nächsten Datei) und kein Löschen per Rücktaste – entfernt wird nur über das × am Tag.
   $('#dTags').addEventListener('keydown', (e) => {
-    const f = currentFile();
-    const v = e.target.value.trim().replace(/,$/, '');
-    if ((e.key === 'Enter' || e.key === ',') && v) {
+    if (e.isComposing) return;
+    if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault();
-      e.target.value = '';
-      saveMeta(f, { tags: [...f.meta.tags, v] });
-    } else if (e.key === 'Backspace' && !e.target.value && f.meta.tags.length) {
-      saveMeta(f, { tags: f.meta.tags.slice(0, -1) });
+      addTag(e.target.value);
     }
   });
-  $('#dTags').addEventListener('change', (e) => {
-    // Auswahl aus der Vorschlagsliste
-    const v = e.target.value.trim();
-    const f = currentFile();
-    if (v && state.tags.includes(v) && !f.meta.tags.includes(v)) { e.target.value = ''; saveMeta(f, { tags: [...f.meta.tags, v] }); }
+  $('#dTags').addEventListener('input', (e) => {
+    updateTagHint();
+    // Auswahl aus der Vorschlagsliste: Browser melden sie als ersetzten Text (Firefox ohne keydown)
+    if (e.inputType === 'insertReplacementText' || e.inputType === undefined) {
+      const v = e.target.value.trim();
+      if (state.tags.includes(v)) addTag(v);
+    }
   });
   $('#openBtn').onclick = () => api('/api/open?path=' + enc(currentFile().path), { method: 'POST' }).catch((e) => toast(e.message, true));
   $('#slicerBtn').onclick = () => api('/api/open-slicer?path=' + enc(currentFile().path), { method: 'POST' })
