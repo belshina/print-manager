@@ -3,6 +3,7 @@ import { fetchModel, ThumbnailRenderer, Viewer, disposeObject } from './models.j
 import { Dupes } from './dupes.js';
 import { PrintHistory, fmtPrintDate } from './history.js';
 import { Queue, queueLabel } from './queue.js';
+import { Designer } from './designer.js';
 
 const $ = (sel) => document.querySelector(sel);
 const PREFS_KEY = 'print-manager.prefs';
@@ -113,6 +114,7 @@ async function loadState() {
   $('#quitBtn').classList.toggle('hidden', !state.info.local);
   $('#settingsBtn').classList.toggle('hidden', !state.info.local);
   updatePrinterLabels();
+  designer.updateButton();
   const status = $('#status');
   if (state.info.error) {
     status.textContent = state.info.error;
@@ -226,10 +228,41 @@ const queue = new Queue({
   materials: () => state.materials,
   loadThumb: (card) => loadThumb(card),
   openFiles: (files, index, print) => openFiles(files, index, print),
-  closeOtherViews: () => { if (dupes.open) dupes.toggle(false); },
+  closeOtherViews: () => { if (dupes.open) dupes.toggle(false); if (designer.open) designer.toggle(false); },
 });
 
+// M7: Eigene Teile aus print-designer
+function shortPath(p) {
+  const home = state.info?.home;
+  return home && (p === home || p.startsWith(home + '/')) ? '~' + p.slice(home.length) : p;
+}
+async function saveDesigner(path) {
+  const res = await api('/api/settings', { method: 'POST', json: { designer: path } });
+  state.info.designer = res.designer;
+  return res;
+}
+const designer = new Designer({
+  $, el, api, toast, state, fmtSize, shortPath, saveDesigner,
+  reload: () => loadFilesQuiet(),
+  openFiles: (files, index) => openFiles(files, index),
+  openSettings: (focus) => openSettings(focus),
+  closeOtherViews: () => { if (dupes.open) dupes.toggle(false); if (queue.open) queue.toggle(false); },
+});
+
+function openSettings(focus = '#prName') {
+  const pr = state.info.printer;
+  $('#prName').value = pr.name; $('#prX').value = pr.x; $('#prY').value = pr.y; $('#prZ').value = pr.z;
+  $('#dsPath').value = shortPath(state.info.designer || '');
+  $('#indexHint').textContent = state.info.index_file
+    ? 'Index (jederzeit neu erzeugbar): ' + state.info.index_file : '';
+  $('#settings').classList.remove('hidden');
+  $(focus).focus();
+}
+
 function fillFilters() {
+  // Gespeicherte Auswahl, die es in dieser Sammlung nicht (mehr) gibt, verwerfen. Sonst bliebe der Filter
+  // unsichtbar aktiv („Alle Ordner“ angezeigt, aber gefiltert) und es erschiene keine Datei.
+  if (state.files.length && !state.scanning) dropStaleFilters();
   const folders = [...new Set(state.files.map((f) => f.dir.split('/')[0]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
   const fSel = $('#folderFilter');
   fSel.replaceChildren(el('option', { value: '' }, 'Alle Ordner'),
@@ -244,6 +277,25 @@ function fillFilters() {
     ...state.tags.map((t) => el('option', { value: t }, '# ' + t)));
   tSel.value = state.tags.includes(state.prefs.tag) ? state.prefs.tag : '';
   $('#tagList').replaceChildren(...state.tags.map((t) => el('option', { value: t })));
+}
+
+function dropStaleFilters() {
+  const p = state.prefs;
+  const folders = new Set(state.files.map((f) => f.dir.split('/')[0]).filter(Boolean));
+  const lower = (list) => new Set(list.map((v) => v.toLowerCase()));
+  let changed = false;
+  const drop = (key, ok) => { if (p[key] && !ok) { p[key] = ''; changed = true; } };
+  drop('folder', folders.has(p.folder));
+  drop('material', lower(state.materials).has((p.material || '').toLowerCase()));
+  drop('tag', lower(state.tags).has((p.tag || '').toLowerCase()));
+  if (changed) savePrefs();
+}
+
+const FILTER_DEFAULTS = { kind: '', folder: '', rating: '0', printed: '', result: '', material: '', tag: '', fit: ['', '', ''] };
+function resetFilters() {
+  Object.assign(state.prefs, JSON.parse(JSON.stringify(FILTER_DEFAULTS)));
+  savePrefs();
+  location.reload();
 }
 
 // ------------------------------------------------------------------ Filtern & Sortieren
@@ -356,6 +408,11 @@ function render() {
     grid.replaceChildren(el('div', { class: 'welcome' },
       el('h1', {}, 'Keine 3D-Druckdateien gefunden'),
       el('p', {}, 'Im gewählten Ordner liegen keine STL-, 3MF-, OBJ-, G-Code- oder CAD-Dateien.')));
+  } else if (total && !view.length) {
+    grid.replaceChildren(el('div', { class: 'welcome no-match' },
+      el('h1', {}, 'Keine Datei passt zu Suche und Filtern'),
+      el('p', {}, `In der Sammlung ${total === 1 ? 'liegt 1 Datei' : `liegen ${total} Dateien`}, die gewählten Filter blenden ${total === 1 ? 'sie' : 'alle'} aus.`),
+      el('button', { class: 'primary', id: 'resetFilters', onclick: () => { $('#search').value = ''; resetFilters(); } }, 'Filter zurücksetzen')));
   }
 }
 
@@ -843,33 +900,31 @@ function bind() {
   };
 
   // Einstellungen
-  $('#settingsBtn').onclick = () => {
-    const pr = state.info.printer;
-    $('#prName').value = pr.name; $('#prX').value = pr.x; $('#prY').value = pr.y; $('#prZ').value = pr.z;
-    $('#indexHint').textContent = state.info.index_file
-      ? 'Index (jederzeit neu erzeugbar): ' + state.info.index_file : '';
-    $('#settings').classList.remove('hidden');
-    $('#prName').focus();
-  };
+  $('#settingsBtn').onclick = () => openSettings();
   $('#settingsClose').onclick = () => $('#settings').classList.add('hidden');
   $('#settingsForm').onsubmit = async (e) => {
     e.preventDefault();
     try {
-      const res = await api('/api/settings', { method: 'POST', json: { printer: {
-        name: $('#prName').value, x: $('#prX').value, y: $('#prY').value, z: $('#prZ').value } } });
+      const json = { printer: { name: $('#prName').value, x: $('#prX').value, y: $('#prY').value, z: $('#prZ').value } };
+      const ds = $('#dsPath').value.trim();
+      if (ds !== shortPath(state.info.designer || '')) json.designer = ds;
+      const res = await api('/api/settings', { method: 'POST', json });
       state.info.printer = res.printer;
+      state.info.designer = res.designer;
       $('#settings').classList.add('hidden');
       updatePrinterLabels();
       render();
-      toast('Bauraum gespeichert: ' + res.printer.name);
+      toast('Einstellungen gespeichert');
+      if (designer.open) designer.load();
     } catch (err) { toast(err.message, true); }
   };
 
-  $('#dupesBtn').onclick = () => { if (queue.open) queue.toggle(false); dupes.toggle(); };
+  $('#dupesBtn').onclick = () => { if (queue.open) queue.toggle(false); if (designer.open) designer.toggle(false); dupes.toggle(); };
   $('#queueBtn').onclick = () => queue.toggle();
+  $('#designerBtn').onclick = () => designer.toggle();
 
   let searchTimer;
-  $('#search').addEventListener('input', () => { if (dupes.open) dupes.toggle(false); if (queue.open) queue.toggle(false); clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); });
+  $('#search').addEventListener('input', () => { if (dupes.open) dupes.toggle(false); if (queue.open) queue.toggle(false); if (designer.open) designer.toggle(false); clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); });
 
   const p = state.prefs;
   document.querySelectorAll('#kindFilter .chip').forEach((b) => {
@@ -966,6 +1021,7 @@ function bind() {
       else if (!$('#detail').classList.contains('hidden')) closeDetail();
       else if (dupes.open) dupes.toggle(false);
       else if (queue.open) queue.toggle(false);
+      else if (designer.open) designer.toggle(false);
       return;
     }
     if (typing) return;
