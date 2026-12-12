@@ -56,6 +56,7 @@ python3 -m unittest discover -s tests     # muss immer durchlaufen
 python3 tools/check_dupes_ui.py           # Dubletten-Ansicht im Browser, braucht Playwright
 python3 tools/check_history_ui.py         # Druckhistorie: Zurückholen im Browser, braucht Playwright
 python3 tools/check_queue_ui.py           # Warteschlange im Browser, braucht Playwright
+python3 tools/check_tags_ui.py            # Tags vergeben im Browser (--firefox möglich), braucht Playwright
 python3 tools/check_overhang.py           # Überhang-Ampel im Browser, braucht Playwright
 python3 tools/check_slicer_ui.py          # Knopf „In Bambu Studio“ im Browser, braucht Playwright
 python3 tools/compare_viewer_dims.py      # Maße Server gegen Viewer, braucht Node.js und Playwright

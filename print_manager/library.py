@@ -65,6 +65,35 @@ def file_hash(path: Path, chunk: int = 1 << 20) -> str:
     return h.hexdigest()
 
 
+MAX_TAGS = 30
+
+
+def clean_tags(tags) -> list:
+    """Tags aus Liste oder kommagetrennter Zeichenkette: getrimmt, ohne Dubletten (Groß/klein egal)."""
+    if isinstance(tags, str):
+        tags = tags.split(",")
+    if not isinstance(tags, (list, tuple)):
+        return []
+    clean = []
+    for t in tags:
+        t = str(t).strip()[:50]
+        if t and t.lower() not in (c.lower() for c in clean):
+            clean.append(t)
+    return clean
+
+
+def merge_tags(current: list, add: list = (), remove: list = ()) -> list:
+    """Tags ergänzen bzw. einzeln entfernen; alle übrigen bleiben in ihrer Reihenfolge erhalten."""
+    gone = {t.lower() for t in remove}
+    tags = [t for t in current if t.lower() not in gone]
+    for t in add:
+        if t.lower() not in (c.lower() for c in tags):
+            if len(tags) >= MAX_TAGS:
+                raise ValueError("Höchstens %d Tags je Datei" % MAX_TAGS)
+            tags.append(t)
+    return tags
+
+
 def normalize_meta(raw: dict) -> dict:
     """Validiert eingehende Metadaten und gibt nur erlaubte Felder zurück."""
     out = {}
@@ -77,15 +106,10 @@ def normalize_meta(raw: dict) -> dict:
     if "notes" in raw:
         out["notes"] = str(raw["notes"] or "")[:100_000]
     if "tags" in raw:
-        tags = raw["tags"] or []
-        if isinstance(tags, str):
-            tags = tags.split(",")
-        clean = []
-        for t in tags:
-            t = str(t).strip()[:50]
-            if t and t.lower() not in (c.lower() for c in clean):
-                clean.append(t)
-        out["tags"] = clean[:30]
+        out["tags"] = clean_tags(raw["tags"])[:MAX_TAGS]
+    for key in ("add_tags", "remove_tags"):
+        if key in raw:
+            out[key] = clean_tags(raw[key])[:MAX_TAGS]
     if "printed" in raw:
         out["printed"] = bool(raw["printed"])
     if "prints" in raw:
@@ -220,9 +244,15 @@ class Library:
         changes.pop("prints", None)  # Druckeinträge nur über add_print & Co.
         changes.pop("queue", None)  # Warteschlange nur über set_queue
         printed = changes.pop("printed", None)
+        # Tags ergänzen/entfernen statt die ganze Liste zu ersetzen: so gehen keine Tags verloren,
+        # die inzwischen woanders (anderer Tab, anderer Rechner) dazugekommen sind
+        add = changes.pop("add_tags", [])
+        remove = changes.pop("remove_tags", [])
 
         def apply(entry):
             entry.update(changes)
+            if add or remove:
+                entry["tags"] = merge_tags(entry.get("tags", []), add, remove)
             if printed is None:
                 return
             # „Schon gedruckt“ (API, ältere Oberfläche): ein Eintrag ohne Angaben

@@ -61,6 +61,31 @@ class LibraryTests(unittest.TestCase):
         # Neue Instanz liest gespeicherte Daten
         self.assertEqual(Library(str(self.root)).get_meta("a/teil.stl")["notes"], "gut")
 
+    def test_add_tags_keeps_existing_tags(self):
+        self.lib.update_meta("a/teil.stl", {"tags": ["PLA", "Deko"]})
+        # Ein zweiter Tab/Rechner kennt nur den alten Stand und ergänzt trotzdem nur
+        meta = self.lib.update_meta("a/teil.stl", {"add_tags": ["Werkstatt", "pla"]})
+        self.assertEqual(meta["tags"], ["PLA", "Deko", "Werkstatt"])
+        meta = self.lib.update_meta("a/teil.stl", {"add_tags": "Halter"})
+        self.assertEqual(meta["tags"], ["PLA", "Deko", "Werkstatt", "Halter"])
+        # Die andere Datei bleibt unberührt
+        self.assertEqual(self.lib.get_meta("b.STL")["tags"], [])
+
+    def test_remove_tags_removes_only_named_tag(self):
+        self.lib.update_meta("a/teil.stl", {"tags": ["PLA", "Deko", "Werkstatt"]})
+        meta = self.lib.update_meta("a/teil.stl", {"remove_tags": ["deko"]})
+        self.assertEqual(meta["tags"], ["PLA", "Werkstatt"])
+        meta = self.lib.update_meta("a/teil.stl", {"remove_tags": ["gibt es nicht"], "rating": 2})
+        self.assertEqual(meta["tags"], ["PLA", "Werkstatt"])
+        self.assertEqual(meta["rating"], 2)
+
+    def test_add_tags_beyond_limit_fails_without_losing_tags(self):
+        many = ["t%d" % i for i in range(30)]
+        self.lib.update_meta("a/teil.stl", {"tags": many})
+        with self.assertRaises(ValueError):
+            self.lib.update_meta("a/teil.stl", {"add_tags": ["zu viel"]})
+        self.assertEqual(self.lib.get_meta("a/teil.stl")["tags"], many)
+
     def test_clearing_meta_removes_entry(self):
         self.lib.update_meta("b.STL", {"rating": 3})
         self.lib.update_meta("b.STL", {"rating": 0})

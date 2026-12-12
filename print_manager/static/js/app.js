@@ -523,6 +523,7 @@ async function openDetail(index) {
 function closeDetail() {
   flushNotes();
   queue.flush();
+  $('#dTags').value = '';
   $('#detail').classList.add('hidden');
   loadAbort?.abort();
   viewer?.clear();
@@ -688,11 +689,32 @@ function renderMeta(f) {
 function renderTags(f) {
   const box = $('#dTagsBox');
   const input = $('#dTags');
+  // Das Eingabefeld gehört immer genau einer Datei: halb Getipptes wandert nie zur nächsten mit
+  if (input.dataset.path !== f.path) { input.value = ''; input.dataset.path = f.path; }
   box.querySelectorAll('.tag').forEach((t) => t.remove());
   for (const t of f.meta.tags) {
     box.insertBefore(el('span', { class: 'tag' }, t,
-      el('button', { title: 'Tag entfernen', onclick: () => saveMeta(f, { tags: f.meta.tags.filter((x) => x !== t) }) }, '×')), input);
+      el('button', { title: 'Tag entfernen', onclick: () => saveMeta(f, { remove_tags: [t] }) }, '×')), input);
   }
+}
+
+// Datei, zu der das Tag-Feld gerade gehört – nur bei offener Detailansicht derselben Datei
+function tagTarget() {
+  const f = currentFile();
+  const input = $('#dTags');
+  if (!f || $('#detail').classList.contains('hidden') || input.dataset.path !== f.path) return null;
+  return f;
+}
+
+// Einen Tag ergänzen; vorhandene Tags bleiben immer erhalten (der Server fügt nur hinzu)
+function addTag(value) {
+  const input = $('#dTags');
+  const v = value.trim().replace(/,+$/, '').trim();
+  const f = tagTarget();
+  input.value = '';
+  if (!f || !v) return;
+  if (f.meta.tags.some((t) => t.toLowerCase() === v.toLowerCase())) return;
+  saveMeta(f, { add_tags: [v] });
 }
 
 async function saveMeta(f, changes) {
@@ -701,7 +723,7 @@ async function saveMeta(f, changes) {
     state.tags = res.tags;
     applyMeta(f, res.meta);
     if (currentFile() === f) $('#savedHint').textContent = 'gespeichert ✓';
-    if ('tags' in changes) fillFilters();
+    if ('add_tags' in changes || 'remove_tags' in changes) fillFilters();
   } catch (err) {
     toast('Speichern fehlgeschlagen: ' + err.message, true);
   }
@@ -901,22 +923,22 @@ function bind() {
   $('#nextBtn').onclick = () => openDetail(state.current + 1);
   $('#dNotes').addEventListener('input', scheduleNotes);
   $('#dNotes').addEventListener('blur', flushNotes);
+  // Tags werden nur auf ausdrücklichen Wunsch gesetzt: Enter, Komma oder ein Klick in der Vorschlagsliste.
+  // Kein Speichern beim Verlassen des Felds (Firefox meldet „change“ erst dann, womöglich schon bei der
+  // nächsten Datei) und kein Löschen per Rücktaste – entfernt wird nur über das × am Tag.
   $('#dTags').addEventListener('keydown', (e) => {
-    const f = currentFile();
-    const v = e.target.value.trim().replace(/,$/, '');
-    if ((e.key === 'Enter' || e.key === ',') && v) {
+    if (e.isComposing) return;
+    if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault();
-      e.target.value = '';
-      saveMeta(f, { tags: [...f.meta.tags, v] });
-    } else if (e.key === 'Backspace' && !e.target.value && f.meta.tags.length) {
-      saveMeta(f, { tags: f.meta.tags.slice(0, -1) });
+      addTag(e.target.value);
     }
   });
-  $('#dTags').addEventListener('change', (e) => {
-    // Auswahl aus der Vorschlagsliste
-    const v = e.target.value.trim();
-    const f = currentFile();
-    if (v && state.tags.includes(v) && !f.meta.tags.includes(v)) { e.target.value = ''; saveMeta(f, { tags: [...f.meta.tags, v] }); }
+  $('#dTags').addEventListener('input', (e) => {
+    // Auswahl aus der Vorschlagsliste: Browser melden sie als ersetzten Text (Firefox ohne keydown)
+    if (e.inputType === 'insertReplacementText' || e.inputType === undefined) {
+      const v = e.target.value.trim();
+      if (state.tags.includes(v)) addTag(v);
+    }
   });
   $('#openBtn').onclick = () => api('/api/open?path=' + enc(currentFile().path), { method: 'POST' }).catch((e) => toast(e.message, true));
   $('#slicerBtn').onclick = () => api('/api/open-slicer?path=' + enc(currentFile().path), { method: 'POST' })

@@ -216,6 +216,20 @@ Auf Kings Wunsch vom 11.12.2026, außerhalb der Reihenfolge. Knopf „In Bambu S
   Mit dem echten Flatpak nur bei King prüfbar.
 - Offen: Andere Slicer (OrcaSlicer, PrusaSlicer) nach demselben Muster, falls gewünscht.
 
+### Fehlerbehebung: Tags landen beim nächsten Objekt (behoben)
+
+Kings Meldung vom 12.12.2026: Ein Tag landete manchmal zusätzlich bei der nächsten Datei, alte Tags gingen
+verloren. Ursachen: Das Tag-Feld speicherte beim Verlassen („change“, in Firefox erst beim Blur), halb
+Getipptes blieb beim Wechsel der Datei im Feld stehen, die Rücktaste im leeren Feld löschte den letzten Tag,
+und die Oberfläche schickte immer die ganze Tag-Liste (veralteter Stand überschrieb neuere Tags).
+
+- Tags nur per Enter, Komma oder Auswahl aus der Vorschlagsliste, immer für die Datei, der das Feld gehört
+  (`dataset.path`). Beim Wechsel, Schließen und Neuladen wird das Feld geleert. Entfernen nur über das ×.
+- `/api/meta` kennt `add_tags` und `remove_tags`; der Server ergänzt bzw. entfernt einzeln auf dem
+  aktuellen Stand von `library.json`. `tags` (ganze Liste ersetzen) bleibt für ältere Aufrufe erhalten.
+  Mehr als 30 Tags: Fehlermeldung statt stillem Abschneiden.
+- Prüfung: `tests/test_print_manager.py`, `tools/check_tags_ui.py` (Chromium, mit `--firefox` auch Firefox).
+
 ### Später
 
 Reihenfolge noch offen, jeweils erst nach Rücksprache beginnen:
