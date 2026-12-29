@@ -28,6 +28,7 @@
       <img src="/static/icon.svg" alt="" width="28" height="28">
       <span>Print Manager</span>
     </div>
+    <span id="testBadge" class="test-badge hidden"></span>
     <button id="libraryBtn" class="library-btn" title="Zentralen Speicherort ändern">
       <svg viewBox="0 0 24 24" class="ico"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
       <span id="libraryPath">Kein Speicherort gewählt</span>
@@ -301,12 +302,27 @@
         <label>Ordner <input id="dsPath" spellcheck="false" placeholder="~/print-designer"></label>
         <p class="hint">Dein lokaler Klon von print-designer, also der Ordner mit <code>teile/</code>. Leer lassen, wenn du ihn nicht nutzt.</p>
       </fieldset>
+      <fieldset id="sysBox" class="sys hidden">
+        <legend>Programm</legend>
+        <div id="sysUpdate" class="sys-part" aria-live="polite"></div>
+        <label class="check hidden" id="sysAutostartRow"><input type="checkbox" id="sysAutostart"> Beim Anmelden im Hintergrund starten</label>
+        <div id="sysTest" class="sys-part"></div>
+        <p class="hint" id="sysLog"></p>
+      </fieldset>
       <p class="hint" id="indexHint"></p>
       <div class="picker-foot">
         <span></span>
         <button class="primary" type="submit">Speichern</button>
       </div>
     </form>
+  </div>
+
+  <!-- M8: Aktualisieren und Neustart -->
+  <div id="sysRestart" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="sysRestartTitle">
+    <div class="settings sys-restart">
+      <h2 id="sysRestartTitle">Print Manager wird aktualisiert …</h2>
+      <p class="hint" id="sysRestartText">Das dauert meist nur ein paar Sekunden. Danach lädt diese Seite neu.</p>
+    </div>
   </div>
 
   <!-- Foto der Druckhistorie -->

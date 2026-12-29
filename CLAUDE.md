@@ -10,7 +10,9 @@ ansteht, steht in `PLAN.md`, die Bedienung in `README.md`, Installation und Upda
   `test.sh` an einer Kopie seiner Sammlung und mergt dann selbst. Korrekturen kommen in denselben Branch.
 - Die PR-Beschreibung nennt: was neu ist, was geprüft wurde, was offen ist und worauf King beim
   Testen achten soll.
-- Oberfläche, Doku, Commits und Antworten auf Deutsch. Befehle für King in **fish** (CachyOS).
+- Oberfläche, Doku, Commits und Antworten auf Deutsch. Zielsystem ist **Fedora Kinoite** (KDE, atomar:
+  Pakete nur per `rpm-ostree`, Programme als Flatpak), früher CachyOS. Befehle für King so schreiben, dass
+  sie in bash und fish laufen. Was King regelmäßig tut, gehört in die Oberfläche, nicht ins Terminal.
 - README und `PLAN.md` gehören zum Meilenstein, nicht in einen späteren PR.
 
 ## Feste Regeln
@@ -41,10 +43,12 @@ ansteht, steht in `PLAN.md`, die Bedienung in `README.md`, Installation und Upda
 | `print_manager/history.py` | Druckhistorie, Fotos, Protokoll gelöschter Einträge (`Removed`) |
 | `print_manager/designer.py` | Eigene Teile aus dem lokalen print-designer-Klon: lesen, übernehmen, `git pull` |
 | `print_manager/print_queue.py` | Warteschlange „Als Nächstes drucken“ (Feld `queue` in `library.json`) |
+| `print_manager/system.py` | Aktualisieren (`update.sh --neustart`), PR testen (`test.sh`), Autostart, App-Fenster, Meldungen |
 | `static/js/app.js`, `dupes.js` | Oberfläche, Dubletten-Ansicht |
 | `static/js/history.js` | Druckhistorie in der Detailansicht, Zurückholen |
 | `static/js/queue.js` | Warteschlange: eigene Ansicht und Feld in der Detailansicht |
 | `static/js/designer.js` | Ansicht „Eigene Teile“ |
+| `static/js/system.js` | ⚙ → „Programm“: Aktualisieren, Pull Request testen, Autostart; Abzeichen der Testversion |
 | `static/js/models.js` | Laden und Anzeigen der 3D-Modelle |
 | `static/js/overhang.js` | Überhang-Ampel: Winkel je Dreieck, ohne three.js |
 
@@ -62,6 +66,7 @@ python3 tools/check_tags_ui.py            # Tags vergeben im Browser (--firefox 
 python3 tools/check_overhang.py           # Überhang-Ampel im Browser, braucht Playwright
 python3 tools/check_slicer_ui.py          # Knopf „In Bambu Studio“ im Browser, braucht Playwright
 python3 tools/check_designer_ui.py        # Eigene Teile im Browser, braucht Playwright und git
+python3 tools/check_system_ui.py          # Aktualisieren, PR testen, Autostart im Browser, braucht Playwright und git
 python3 tools/compare_viewer_dims.py      # Maße Server gegen Viewer, braucht Node.js und Playwright
 ```
 

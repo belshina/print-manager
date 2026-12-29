@@ -53,7 +53,8 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
 ## Voraussetzungen
 
 Nur **Python 3.8+** und ein Webbrowser – keine weiteren Pakete. Python ist auf praktisch allen
-Distributionen vorinstalliert (Ubuntu, Debian, Mint, Fedora, Arch, Manjaro, openSUSE …).
+Distributionen vorinstalliert (Ubuntu, Debian, Mint, Fedora, Fedora Kinoite/Silverblue, Arch, Manjaro,
+openSUSE …). Für Aktualisieren und Testen zusätzlich `git`.
 
 Optional: `zenity` oder `kdialog` für den nativen Ordnerdialog (sonst eingebauter Ordner-Browser),
 `xdg-utils` zum Öffnen von Dateien.
@@ -68,7 +69,8 @@ cd ~/werkzeuge/print-manager
 
 Danach gibt es „Print Manager“ im Anwendungsmenü sowie den Befehl `print-manager`.
 Die Installation erfolgt nur für den aktuellen Benutzer (kein root nötig).
-Offene Pull Requests testen mit `./test.sh`, aktualisieren mit `./update.sh`, entfernen mit `./install.sh --uninstall`.
+Aktualisieren und offene Pull Requests testen geht danach ohne Terminal unter ⚙ → „Programm“
+(siehe unten), im Terminal weiter mit `./update.sh` und `./test.sh`. Entfernen mit `./install.sh --uninstall`.
 
 Ausführliche Anleitung mit Aktualisieren, Datensicherung und Fehlerbehebung: [INSTALL.md](INSTALL.md).
 
@@ -227,14 +229,38 @@ Grenzen: Gespiegelte Teile (links/rechts) haben dieselben Werte und erscheinen a
 Nicht erkannt werden Modelle, die neu vernetzt oder repariert wurden, und einzelne Teile innerhalb
 einer 3MF mit mehreren Objekten.
 
+### Ohne Terminal: Aktualisieren, Pull Request testen, Autostart
+
+Unter ⚙ steht im Abschnitt „Programm“ alles, wofür früher ein Terminal nötig war. Nur am Rechner selbst
+und nur in der installierten Version (nicht beim Start aus dem Quellordner und nicht in einer Testversion).
+
+- **Nach Updates suchen** holt `main` von GitHub in den Quellordner (`~/werkzeuge/print-manager`) und
+  listet die neuen Änderungen. Das passiert auch von selbst, höchstens alle 6 Stunden; ein roter Punkt am ⚙
+  zeigt eine neue Version an.
+- **Jetzt aktualisieren** speichert offene Notizen, beendet den Print Manager, führt `update.sh` aus und
+  startet ihn wieder. Die Seite lädt sich danach selbst neu. Scheitert das Update, läuft die bisherige
+  Version weiter und das Protokoll steht unter ⚙.
+- **Pull Request testen** listet die offenen Pull Requests. „Testen“ startet `test.sh` mit einer Kopie der
+  Sammlung in `~/3D-Druck-Test`; die Testversion öffnet sich in einem eigenen Fenster und trägt oben ein
+  oranges Abzeichen „Testversion · PR #…“. Ergebnis der automatischen Tests und Protokoll stehen unter ⚙,
+  „Testversion beenden“ beendet sie. Passt alles: auf GitHub mergen, dann „Jetzt aktualisieren“.
+- **Beim Anmelden im Hintergrund starten** legt einen Eintrag in `~/.config/autostart/` an. Der Print
+  Manager läuft dann ohne Fenster; der Menüeintrag öffnet nur noch die Oberfläche.
+- Rechtsklick auf „Print Manager“ im Anwendungsmenü: **Print Manager beenden**.
+- Meldungen gehen ohne Terminal nach `~/.local/state/print-manager/print-manager.log`. Kann der Print
+  Manager nicht starten (z. B. Port belegt), erscheint eine Desktop-Benachrichtigung.
+
 ### Startoptionen
 
 ```
 print-manager [ORDNER] [--port 8765] [--no-browser] [--app] [--host 127.0.0.1]
+print-manager --quit                 # laufenden Print Manager beenden
+print-manager --autostart ein|aus    # beim Anmelden im Hintergrund starten
 ```
 
-- `--app` öffnet die Oberfläche in einem eigenen Fenster (wenn Chromium/Chrome/Brave installiert ist),
-  der Menüeintrag nutzt das automatisch.
+- `--app` öffnet die Oberfläche in einem eigenen Fenster, wenn Chromium, Chrome, Brave, Edge oder Vivaldi
+  installiert ist, als Programm oder als Flatpak (z. B. `org.chromium.Chromium` auf Fedora Kinoite).
+  Der Menüeintrag nutzt das automatisch, sonst öffnet sich ein Tab im Standardbrowser.
 - Ein zweiter Start öffnet nur die bereits laufende Instanz.
 - `--host 0.0.0.0` macht die Oberfläche im Heimnetz erreichbar (ohne Passwort! Speicherort
   ändern und Dateien öffnen ist dann nur am Rechner selbst möglich).
@@ -250,6 +276,9 @@ print-manager [ORDNER] [--port 8765] [--no-browser] [--app] [--host 127.0.0.1]
 | Ausgeblendete Dubletten | `<Ordner>/.print-manager/dubletten.json` |
 | Papierkorb | `<Ordner>/.print-manager/papierkorb/` |
 | Einstellungen, Ordner des print-designer-Klons | `~/.config/print-manager/config.json` |
+| Meldungen, Protokolle von Aktualisieren und Testversion | `~/.local/state/print-manager/` |
+| Herkunft der Installation (Quellordner, Stand) | `~/.local/share/print-manager/app/install.json` |
+| Autostart (nur wenn eingeschaltet) | `~/.config/autostart/print-manager.desktop` |
 | Vorschaubilder (Cache) | `~/.cache/print-manager/thumbs/` |
 | Index (Maße, Volumen, Hash …) | `~/.cache/print-manager/index/<kennung>.sqlite` |
 
@@ -298,6 +327,7 @@ python3 tools/check_dupes_ui.py [ORDNER FÜR SCREENSHOTS]   # Dubletten-Ansicht
 python3 tools/check_history_ui.py [ORDNER FÜR SCREENSHOTS] # Druckhistorie: Gelöschtes zurückholen
 python3 tools/check_slicer_ui.py [ORDNER FÜR SCREENSHOTS]  # Knopf „In Bambu Studio“ (mit Ersatzprogramm)
 python3 tools/check_designer_ui.py [ORDNER FÜR SCREENSHOTS] # Eigene Teile: übernehmen, git pull (braucht git)
+python3 tools/check_system_ui.py [ORDNER FÜR SCREENSHOTS]   # Programm: aktualisieren, PR testen, Autostart (braucht git)
 ```
 
 Abgleich der Server-Maße mit dem Viewer (benötigt Node.js und Playwright mit Chromium):
@@ -310,7 +340,8 @@ python3 tools/compare_viewer_dims.py ~/3D-Druck  # eigene Sammlung
 Aufbau: `print_manager/` enthält einen kleinen HTTP-Server (`server.py`, nur Standardbibliothek),
 die Bibliotheks-/Metadatenverwaltung (`library.py`), den SQLite-Index (`index.py`), die
 Geometrie-Auswertung in reinem Python (`geometry.py`), Suche und Maßfilter (`finder.py`),
-die Dubletten-Erkennung samt Papierkorb (`duplicates.py`), die Druckhistorie mit Fotos (`history.py`), den Start von Bambu Studio (`slicer.py`), die eigenen Teile aus print-designer (`designer.py`) und das
+die Dubletten-Erkennung samt Papierkorb (`duplicates.py`), die Druckhistorie mit Fotos (`history.py`), den Start von Bambu Studio (`slicer.py`), die eigenen Teile aus print-designer (`designer.py`), die
+Einbindung ins System mit Aktualisieren, Testversion und Autostart (`system.py`) und das
 Auslesen eingebetteter Vorschaubilder (`extract.py`). Die Überhang-Ampel rechnet im Browser
 (`static/js/overhang.js`).
 Die Oberfläche liegt in `print_manager/static/` und nutzt das mitgelieferte

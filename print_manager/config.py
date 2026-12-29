@@ -23,6 +23,11 @@ def data_dir() -> Path:
     return _xdg("XDG_DATA_HOME", ".local/share") / APP_NAME
 
 
+def state_dir() -> Path:
+    """Protokolle (Programm, Aktualisierung, Testversion)."""
+    return _xdg("XDG_STATE_HOME", ".local/state") / APP_NAME
+
+
 def cache_dir() -> Path:
     return _xdg("XDG_CACHE_HOME", ".cache") / APP_NAME
 

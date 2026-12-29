@@ -5,6 +5,7 @@
 #   ./test.sh 6                PR Nr. 6 testen
 #   ./test.sh --neu            Testordner vorher frisch aus der echten Sammlung kopieren
 #   ./test.sh --sammlung ORDNER   echte Sammlung angeben (Standard: zuletzt benutzter Ordner)
+#   ./test.sh --liste          offene PRs nur auflisten („Nummer<Tab>Titel“ je Zeile)
 #
 # Getestet wird mit einer Kopie der Sammlung in ~/3D-Druck-Test. Echte Dateien, Notizen,
 # Einstellungen und die installierte Version bleiben unberührt und dürfen dabei weiterlaufen.
@@ -58,13 +59,26 @@ copy_collection() {
     mv "$part" "$COPY"
 }
 
+# Nur auflisten, für ⚙ → „Pull Request testen“: „Nummer<Tab>Titel“ je offenem PR
+list_open() {
+    git fetch -q origin main || fail "GitHub ist nicht erreichbar."
+    main_sha="$(git rev-parse FETCH_HEAD)"
+    open_prs | while read -r n sha; do
+        [ -n "$n" ] || continue
+        git fetch -q origin "refs/pull/$n/head" || continue
+        git merge-base --is-ancestor "$sha" "$main_sha" && continue
+        printf '%s\t%s\n' "$n" "$(git log -1 --format=%s "$sha")"
+    done
+}
+
 main() {
-    fresh=0 number="" collection=""
+    fresh=0 number="" collection="" list_only=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --neu) fresh=1 ;;
+            --liste) list_only=1 ;;
             --sammlung) [ $# -ge 2 ] || fail "Nach --sammlung fehlt der Ordner."; collection="$2"; fresh=1; shift ;;
-            -h|--help) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
+            -h|--help) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 0 ;;
             *[!0-9]*|"") fail "Unbekannte Angabe: $1 (Hilfe: ./test.sh --help)" ;;
             *) number="$1" ;;
         esac
@@ -73,6 +87,10 @@ main() {
     start="$PWD"
     cd "$(dirname "$0")"
     [ -e .git ] || fail "Dieser Ordner stammt aus einem ZIP-Download. Bitte einmalig klonen (siehe INSTALL.md)."
+    if [ "$list_only" -eq 1 ]; then
+        list_open
+        exit 0
+    fi
     if python3 -c "import socket,sys; sys.exit(socket.socket().connect_ex(('127.0.0.1', $PORT)))"; then
         fail "Auf Port $PORT läuft schon etwas, vermutlich ein früherer Test. Bitte dort zuerst über ⏻ beenden."
     fi
@@ -133,14 +151,19 @@ PY
     echo
     echo "Die Testversion startet. Beenden über ⏻ oder mit Strg+C."
     trap : INT   # Strg+C beendet nur die Testversion, der Hinweis unten soll noch erscheinen
+    PRINT_MANAGER_TESTVERSION="PR #$open: $(git log -1 --format=%s "$commit")" \
     XDG_CONFIG_HOME="$STATE/config" XDG_CACHE_HOME="$STATE/cache" XDG_DATA_HOME="$STATE/data" \
-        "$TMP/print-manager" "$COPY" --port "$PORT" ${PRINT_MANAGER_TEST_OPTS:-} || true
+    XDG_STATE_HOME="$STATE/state" "$TMP/print-manager" "$COPY" --port "$PORT" ${PRINT_MANAGER_TEST_OPTS:-} || true
     trap - INT
 
     url="$(git remote get-url origin)"
     echo
     echo "Test beendet."
-    echo "  Alles gut?     ${url%.git}/pull/$open mergen, danach: $PWD/update.sh"
+    if [ -n "${PRINT_MANAGER_AUS_OBERFLAECHE:-}" ]; then
+        echo "  Alles gut?     ${url%.git}/pull/$open mergen, danach im Print Manager ⚙ → „Jetzt aktualisieren“"
+    else
+        echo "  Alles gut?     ${url%.git}/pull/$open mergen, danach: $PWD/update.sh"
+    fi
     echo "  Etwas falsch?  Nicht mergen, sondern Claude beschreiben, was auffällt. Danach erneut ./test.sh"
     exit 0
 }

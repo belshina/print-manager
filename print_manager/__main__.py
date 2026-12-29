@@ -3,15 +3,14 @@
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import threading
 import urllib.request
 import webbrowser
 
-from . import APP_NAME, APP_TITLE, __version__
-from .config import Config
+from . import APP_NAME, APP_TITLE, __version__, system
+from .config import Config, state_dir
 
 
 def already_running(port: int) -> bool:
@@ -24,21 +23,66 @@ def already_running(port: int) -> bool:
 
 def open_ui(url: str, app_window: bool) -> None:
     if app_window:
-        for name in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
-                     "brave-browser", "microsoft-edge", "vivaldi"):
-            exe = shutil.which(name)
-            if exe:
-                try:
-                    subprocess.Popen([exe, "--app=" + url, "--class=" + APP_TITLE],
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                     start_new_session=True)
-                    return
-                except OSError:
-                    pass
+        # Chromium & Co. als Programm oder Flatpak (Fedora Kinoite); sonst normaler Browser-Tab
+        cmd = system.app_window_command(url)
+        if cmd:
+            try:
+                subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                return
+            except OSError:
+                pass
     webbrowser.open(url)
 
 
-def main(argv=None) -> int:
+def quit_running(port: int) -> int:
+    """``--quit``: laufenden Print Manager beenden (Menüeintrag „Print Manager beenden“)."""
+    if not already_running(port):
+        print("%s läuft nicht." % APP_TITLE)
+        return 0
+    req = urllib.request.Request("http://127.0.0.1:%d/api/shutdown" % port, data=b"{}",
+                                 headers={"Content-Type": "application/json", "X-Print-Manager": "1"})
+    try:
+        urllib.request.urlopen(req, timeout=5).close()
+    except Exception as exc:  # noqa: BLE001
+        print("Beenden nicht möglich: %s" % exc, file=sys.stderr)
+        return 1
+    print("%s wurde beendet." % APP_TITLE)
+    return 0
+
+
+def autostart(value: str) -> int:
+    """``--autostart ein|aus`` (install.sh schreibt damit den Eintrag neu)."""
+    info = system.install_info()
+    try:
+        on = system.set_autostart(value == "ein", info.get("launcher", ""))
+    except (OSError, ValueError) as exc:
+        print("Autostart: %s" % exc, file=sys.stderr)
+        return 1
+    print("Beim Anmelden starten: %s" % ("ein" if on else "aus"))
+    return 0
+
+
+def log_to_file() -> None:
+    """Ohne Terminal (Start aus dem Menü, Autostart) gehen Meldungen in eine Datei statt verloren."""
+    try:
+        if sys.stderr is not None and sys.stderr.isatty():
+            return
+        fh = system.open_log(state_dir() / "print-manager.log")
+    except (OSError, ValueError):
+        return
+    sys.stdout = sys.stderr = fh
+    import time
+    print("---- %s" % time.strftime("%Y-%m-%d %H:%M:%S"))
+
+
+def fail_visibly(message: str) -> None:
+    print(message, file=sys.stderr)
+    if not (sys.__stderr__ and sys.__stderr__.isatty()):
+        system.notify(APP_TITLE, message)
+
+
+def main(argv=None, log_file=False) -> int:
     parser = argparse.ArgumentParser(
         prog=APP_NAME,
         description="%s – Vorschau, Notizen und Bewertungen für 3D-Druckdateien" % APP_TITLE)
@@ -49,14 +93,23 @@ def main(argv=None) -> int:
     parser.add_argument("--no-browser", action="store_true", help="Browser nicht automatisch öffnen")
     parser.add_argument("--app", action="store_true",
                         help="In eigenem Fenster öffnen (Chromium/Chrome --app), falls installiert")
+    parser.add_argument("--quit", action="store_true", help="Laufenden Print Manager beenden")
+    parser.add_argument("--autostart", choices=("ein", "aus"), help="Beim Anmelden im Hintergrund starten")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     args = parser.parse_args(argv)
+    if args.quit:
+        return quit_running(args.port)
+    if args.autostart:
+        return autostart(args.autostart)
+    if log_file:
+        log_to_file()
 
     config = Config()
     if args.library:
         path = os.path.abspath(os.path.expanduser(args.library))
         if not os.path.isdir(path):
-            parser.error("Ordner existiert nicht: %s" % path)
+            fail_visibly("Ordner existiert nicht: %s" % path)
+            return 2
         config.set_library(path)
 
     url_host = "127.0.0.1" if args.host in ("0.0.0.0", "::", "") else args.host
@@ -84,11 +137,12 @@ def main(argv=None) -> int:
     try:
         server = create_server(state, args.host, args.port)
     except OSError as exc:
-        print("Port %d kann nicht geöffnet werden: %s\nAnderen Port mit --port wählen." % (args.port, exc),
-              file=sys.stderr)
+        fail_visibly("Port %d kann nicht geöffnet werden: %s\nAnderen Port mit --port wählen." % (args.port, exc))
         return 1
 
     print("%s %s läuft auf %s" % (APP_TITLE, __version__, url))
+    if system.testversion():
+        print("Testversion: %s" % system.testversion())
     if state.library:
         print("Bibliothek: %s" % state.library.root)
     if args.host not in ("127.0.0.1", "localhost", "::1"):

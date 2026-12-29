@@ -8,12 +8,13 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 import urllib.parse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import APP_NAME, __version__, designer, slicer
+from . import APP_NAME, __version__, designer, slicer, system
 from .config import Config, cache_dir
 from .extract import embedded_thumbnail, file_details, image_mime
 from .finder import filter_files
@@ -44,6 +45,9 @@ class AppState:
         self.thumb_dir.mkdir(parents=True, exist_ok=True)
         self._details_cache = {}
         self.error = None
+        self.updates = system.Updates()
+        self.started = time.time()
+        self.tests = system.Tests()
         if config.library:
             try:
                 self.open_library(config.library, save=False)
@@ -239,6 +243,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                     "/api/prints/removed": self.api_prints_removed,
                     "/api/designer": self.api_designer,
                     "/api/designer/render": self.api_designer_render,
+                    "/api/system": self.api_system,
+                    "/api/system/test": self.api_system_test_status,
                 }.get(route)
                 if handler:
                     return handler()
@@ -273,6 +279,12 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/queue": self.api_queue,
                 "/api/designer/import": self.api_designer_import,
                 "/api/designer/pull": self.api_designer_pull,
+                "/api/system/check": self.api_system_check,
+                "/api/system/update": self.api_system_update,
+                "/api/system/prs": self.api_system_prs,
+                "/api/system/test": self.api_system_test,
+                "/api/system/test/stop": self.api_system_test_stop,
+                "/api/system/autostart": self.api_system_autostart,
             }.get(route)
             try:
                 if handler:
@@ -294,7 +306,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
 
         # ---------------------------------------------------------- API
         def api_ping(self):
-            self._json({"app": APP_NAME, "version": __version__})
+            self._json({"app": APP_NAME, "version": __version__, "started": state.started,
+                        "testversion": system.testversion()})
 
         def api_state(self):
             lib = state.library
@@ -315,6 +328,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "printer": state.config.printer,
                 "slicer": slicer.info() if self._client_is_local() else None,
                 "designer": state.config.designer if self._client_is_local() else None,
+                "testversion": system.testversion(),
             })
 
         def api_files(self):
@@ -802,6 +816,95 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
             self._json({"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+        # ---------------------------------------------------------- M8: System (nur lokal)
+        def _system_info(self):
+            """Installationsangaben, oder Fehlerantwort und ``None``."""
+            if not self._client_is_local():
+                self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+                return None
+            info = system.install_info()
+            if "error" in info:
+                self._error(HTTPStatus.CONFLICT, info["error"])
+                return None
+            return info
+
+        def api_system(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            info = system.install_info()
+            ok = "error" not in info
+            self._json({
+                "installed": ok,
+                "reason": info.get("error"),
+                "source": info.get("source"),
+                "commit": info.get("commit"),
+                "installed_at": info.get("installed"),
+                "update": state.updates.get(info) if ok else None,
+                "last_update": system.last_update() if ok else None,
+                "autostart": system.autostart_enabled() if ok and info.get("launcher") else None,
+                "test": state.tests.status() if ok else None,
+                "testversion": system.testversion(),
+                "started": state.started,
+                "log_file": str(system.state_dir() / "print-manager.log"),
+            })
+
+        def api_system_check(self):
+            info = self._system_info()
+            if info is not None:
+                self._json(state.updates.check(info))
+
+        def api_system_update(self):
+            info = self._system_info()
+            if info is None:
+                return
+            if state.tests.running():
+                raise ValueError("Zuerst die Testversion beenden, dann aktualisieren.")
+            try:
+                system.start_update(info, os.getpid(), self.server.server_address[1])
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "update.sh: %s" % exc)
+            self._json({"ok": True, "started": state.started})
+            # Erst antworten, dann beenden: update.sh wartet darauf und startet danach neu
+            threading.Timer(0.3, self.server.shutdown).start()
+
+        def api_system_prs(self):
+            info = self._system_info()
+            if info is not None:
+                self._json(system.list_prs(info))
+
+        def api_system_test(self):
+            info = self._system_info()
+            if info is None:
+                return
+            data = self._read_json()
+            number = data.get("number") if isinstance(data, dict) else None
+            try:
+                state.tests.start(info, number)
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, "test.sh: %s" % exc)
+            self._json(state.tests.status())
+
+        def api_system_test_status(self):
+            if self._system_info() is not None:
+                self._json(state.tests.status())
+
+        def api_system_test_stop(self):
+            if self._system_info() is not None:
+                self._json({"ok": state.tests.stop()})
+
+        def api_system_autostart(self):
+            info = self._system_info()
+            if info is None:
+                return
+            data = self._read_json()
+            if not isinstance(data, dict) or not isinstance(data.get("on"), bool):
+                raise ValueError("on: true oder false erwartet")
+            try:
+                on = system.set_autostart(data["on"], info.get("launcher"))
+            except OSError as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, str(exc))
+            self._json({"autostart": on})
 
     return Handler
 
