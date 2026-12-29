@@ -110,6 +110,7 @@
       <input id="tileSize" type="range" min="140" max="360" step="10" value="210">
     </label>
     <button id="queueBtn" class="chip" title="Vorgemerkte Modelle, nach Material sortiert">Warteschlange</button>
+    <button id="downloadsBtn" class="chip hidden">Downloads <span id="downloadsCount" class="chip-count hidden"></span></button>
     <button id="designerBtn" class="chip hidden" title="Teile aus deinem print-designer ansehen und übernehmen">Eigene Teile</button>
     <button id="dupesBtn" class="chip" title="Doppelte Dateien finden und aufräumen">Dubletten</button>
     <span class="count" id="count"></span>
@@ -128,6 +129,7 @@
     <div id="dupes" class="dupes hidden"></div>
     <div id="queue" class="dupes queue hidden"></div>
     <div id="designer" class="dupes designer hidden"></div>
+    <div id="downloads" class="dupes downloads hidden"></div>
   </main>
 
   <!-- Detailansicht -->
@@ -301,6 +303,13 @@
         <legend>print-designer (eigene Teile)</legend>
         <label>Ordner <input id="dsPath" spellcheck="false" placeholder="~/print-designer"></label>
         <p class="hint">Dein lokaler Klon von print-designer, also der Ordner mit <code>teile/</code>. Leer lassen, wenn du ihn nicht nutzt.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Downloads</legend>
+        <label class="check"><input type="checkbox" id="dlWatch"> Download-Ordner beobachten und neue Druckdateien anbieten</label>
+        <label>Ordner <input id="dlPath" spellcheck="false" placeholder="~/Downloads"></label>
+        <label class="check"><input type="checkbox" id="dlNotify"> Desktop-Meldung bei neuen Downloads</label>
+        <p class="hint">Leer lassen, dann nimmt der Print Manager den Download-Ordner des Systems. Der Ordner darf nicht in der Sammlung liegen.</p>
       </fieldset>
       <fieldset id="sysBox" class="sys hidden">
         <legend>Programm</legend>

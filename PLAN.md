@@ -1,6 +1,6 @@
 # print-manager – Ausbauplan
 
-Repo: `belshina/print-manager`. Stand: 29.12.2026, M1 bis M7 samt den Lücken aus M4 umgesetzt, dazu „In Bambu Studio öffnen“. M8 (ohne Terminal nutzen, Fedora Kinoite) als Pull Request.
+Repo: `belshina/print-manager`. Stand: 29.12.2026, M1 bis M8 samt den Lücken aus M4 umgesetzt, dazu „In Bambu Studio öffnen“. M9 (Downloads übernehmen) als Pull Request.
 Regeln und Arbeitsweise stehen in `CLAUDE.md`.
 Der Print Manager deckt einen großen Teil von „Teil A – druckarchiv" aus `claude/3d-druck/PLAN.md` ab; dieser Plan beschreibt den weiteren Ausbau.
 
@@ -286,7 +286,7 @@ auf die Nachbardatei – Tags und Bewertung landeten dort.
   Mehr als 30 Tags: Fehlermeldung statt stillem Abschneiden.
 - Prüfung: `tests/test_print_manager.py`, `tools/check_tags_ui.py` (Chromium, mit `--firefox` auch Firefox).
 
-### M8 – Ohne Terminal nutzen, Fedora Kinoite (Pull Request)
+### M8 – Ohne Terminal nutzen, Fedora Kinoite (umgesetzt)
 
 Kings Wunsch vom 29.12.2026: eine Einbindung ins System, damit er nicht immer über das Terminal gehen muss.
 Zielsystem ist **Fedora Kinoite** (KDE Plasma, atomares System: Basissystem schreibgeschützt, Programme
@@ -337,6 +337,48 @@ und `tools/check_system_ui.py` (echter Browser, ganze Kette: installieren, aktua
 - Idee: Dateien aus Dolphin heraus „Mit Print Manager öffnen“ (MIME-Typen STL/3MF), springt zur Datei in der
   Sammlung. Braucht einen Sprung per Adresse in der Oberfläche.
 
+### M9 – Downloads übernehmen (Pull Request)
+
+Kings Frage vom 29.12.2026: gespeicherte Modelle auf MakerWorld per Befehl direkt auf die Festplatte holen.
+**Nicht umgesetzt:** MakerWorld verbietet in den Nutzungsbedingungen (Abschnitt 9) Zugriffe per Robot oder anderen
+automatischen Hilfsmitteln, eine öffentliche Schnittstelle gibt es nicht, und nach etwa 10 Downloads kommen
+Captchas. King entschied: Er klickt auf MakerWorld weiter selbst auf Herunterladen, der Print Manager erledigt
+das Einsortieren. Vor dem Messwerkzeug.
+
+- **Beobachten:** Ein Hintergrundfaden schaut alle 4 s in den Download-Ordner (nur oberste Ebene, alle
+  Druckdatei-Endungen aus `FILE_TYPES`, keine versteckten Dateien und Verknüpfungen, höchstens 300 neueste,
+  höchstens 1 GB je Datei). Fertig ist eine Datei, wenn kein `name.part`/`.crdownload` daneben liegt, sie nicht leer
+  ist und die letzte Änderung mindestens 3 s her ist. Dann wird sie wie beim Scan ausgewertet (`analyse_file`:
+  SHA-1, Maße, Titel, Designer). Eine defekte Datei hält nichts auf.
+- **Ordner:** unter ⚙ eintragbar; ohne Eintrag `XDG_DOWNLOAD_DIR` aus `~/.config/user-dirs.dirs`, sonst
+  `~/Downloads`. Der Ordner darf nicht in der Sammlung liegen und die Sammlung nicht in ihm. Beobachten und
+  Desktop-Meldung lassen sich einzeln abschalten (`config.json`: `downloads`, `downloads_watch`, `downloads_notify`).
+- **Dubletten:** gleicher SHA-1 wie eine Datei der Sammlung („Schon in der Sammlung“), gleiche Form nach Stufe 2
+  aus M3 („Gleiche Form wie“), gleicher SHA-1 wie eine ältere Datei im Download-Ordner („Zweimal heruntergeladen“).
+  „Alle neuen übernehmen“ lässt Dateien mit Hinweis aus; einzeln geht „Trotzdem übernehmen“ nach Rückfrage.
+- **Übernehmen** verschiebt in einen Zielordner der Sammlung (geprüft: kein `..`, nichts Verstecktes, nach dem
+  Auflösen von Verknüpfungen innerhalb der Sammlung) und vergibt Tags. Nie überschreiben: harter Link plus Löschen
+  der Quelle, auf einem anderen Laufwerk exklusives Kopieren (`open(…, "xb")`), dann Löschen der Quelle. Belegter Name:
+  `name (2).ext`. Inhaltsgleiche Datei am Ziel, die der Index noch nicht kennt: nichts verschieben. Der Zielordner
+  wird gemerkt (`downloads_target`, Start: `MakerWorld`).
+- **Ausblenden** merkt sich den Inhalts-Hash in `config.json` (`downloads_hidden`), die Datei bleibt liegen.
+  Gelöscht wird im Download-Ordner nichts, dafür gibt es „Im Ordner zeigen“.
+- **Desktop-Meldung** nur für Dateien, die nach dem Start dazukommen, nicht in der Testversion. Mit libnotify ab 0.8
+  (`notify-send --action … --wait`) hat sie den Knopf „Übernehmen …“, der die Oberfläche mit `#downloads` öffnet;
+  sonst einfache Meldung wie in M8.
+- Alles unter `/api/downloads*` nur lokal. `library.json` ändert sich im Format nicht.
+
+**Abnahme:** Eine heruntergeladene 3MF erscheint ohne Zutun mit Vorschaubild und Titel, eine schon vorhandene Datei
+wird als solche erkannt, ein laufender Download wartet. „Übernehmen“ verschiebt in den gewählten Ordner mit Tags,
+nichts wird überschrieben. Ausblenden und wieder anzeigen. Meldung bei neuer Datei.
+
+Umgesetzt am 29.12.2026 (`print_manager/downloads.py`, `static/js/downloads.js`), Abnahme in
+`tests/test_downloads.py` und `tools/check_downloads_ui.py` (echter Browser, ganze Kette).
+- Nur in der Cloud geprüft: ob die Meldung unter Plasma den Knopf „Übernehmen …“ zeigt und ob Firefox (Flatpak) in
+  den erkannten Ordner speichert, prüft King.
+- Offen: ZIP-Downloads (falls ein Modell mehrere Dateien als ZIP liefert) werden nicht angeboten, siehe „Später“.
+  STL-Dateien haben vor dem Übernehmen kein Vorschaubild.
+
 ### Später
 
 Reihenfolge noch offen, jeweils erst nach Rücksprache beginnen:
@@ -348,7 +390,7 @@ Reihenfolge noch offen, jeweils erst nach Rücksprache beginnen:
 | Druckkosten | Gramm × Filamentpreis + Strom, Gewicht aus G-Code | Preise und Strompreis |
 | Auto-Tags | lokales Ollama schlägt Tags vor, King bestätigt | Modell und Adresse des Servers |
 | Homebox | Filamentbestand anzeigen, QR-Code am Teil | Zugang zur API |
-| ZIP-Inhalte | Modelle in ZIP-Dateien anzeigen | niedrige Priorität, ZIPs sind in der Sammlung extrem selten |
+| ZIP-Inhalte | Modelle in ZIP-Dateien anzeigen, auch ZIP-Downloads entpacken und übernehmen | niedrige Priorität, ZIPs sind in der Sammlung extrem selten |
 
 ## Sicherheit
 
@@ -356,9 +398,9 @@ Fremde Dateien sind nicht vertrauenswürdig: Größenlimits beim Entpacken von 3
 
 ## Startprompt für Claude Code
 
-Alle Meilensteine bis M8 sind umgesetzt. Den nächsten Schritt aus „Später“ wählt King; `<Idee>` ersetzen:
+Alle Meilensteine bis M9 sind umgesetzt. Den nächsten Schritt aus „Später“ wählt King; `<Idee>` ersetzen:
 
-> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M8 samt den Lücken aus M4 enthält und alle
+> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M9 samt den Lücken aus M4 enthält und alle
 > Tests durchlaufen. Setze dann aus „Später“ die Idee `<Idee>` um. Kläre vorher mit mir, was in der Spalte
 > „Vorher klären“ steht, und schreibe Vorgaben und Abnahme als neuen Meilenstein in `PLAN.md`.
 > Lege einen Pull Request gegen `main` an, merge ihn nicht und halte danach an.

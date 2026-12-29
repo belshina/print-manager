@@ -4,6 +4,7 @@ import { Dupes } from './dupes.js';
 import { PrintHistory, fmtPrintDate } from './history.js';
 import { Queue, queueLabel } from './queue.js';
 import { Designer } from './designer.js';
+import { Downloads } from './downloads.js';
 import { SystemPanel } from './system.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -116,6 +117,7 @@ async function loadState() {
   $('#settingsBtn').classList.toggle('hidden', !state.info.local);
   updatePrinterLabels();
   designer.updateButton();
+  downloads.updateButton();
   const status = $('#status');
   if (state.info.error) {
     status.textContent = state.info.error;
@@ -229,7 +231,7 @@ const queue = new Queue({
   materials: () => state.materials,
   loadThumb: (card) => loadThumb(card),
   openFiles: (files, index, print) => openFiles(files, index, print),
-  closeOtherViews: () => { if (dupes.open) dupes.toggle(false); if (designer.open) designer.toggle(false); },
+  closeOtherViews: () => { if (dupes.open) dupes.toggle(false); if (designer.open) designer.toggle(false); if (downloads.open) downloads.toggle(false); },
 });
 
 // M7: Eigene Teile aus print-designer
@@ -247,7 +249,16 @@ const designer = new Designer({
   reload: () => loadFilesQuiet(),
   openFiles: (files, index) => openFiles(files, index),
   openSettings: (focus) => openSettings(focus),
-  closeOtherViews: () => { if (dupes.open) dupes.toggle(false); if (queue.open) queue.toggle(false); },
+  closeOtherViews: () => { if (dupes.open) dupes.toggle(false); if (queue.open) queue.toggle(false); if (downloads.open) downloads.toggle(false); },
+});
+
+// M9: Downloads übernehmen
+const downloads = new Downloads({
+  $, el, api, toast, state, fmtSize, shortPath, fmtDims: (d) => fmtDims(d),
+  reload: () => loadFilesQuiet(),
+  openFiles: (files, index) => openFiles(files, index),
+  openSettings: (focus) => openSettings(focus),
+  closeOtherViews: () => { if (dupes.open) dupes.toggle(false); if (queue.open) queue.toggle(false); if (designer.open) designer.toggle(false); },
 });
 
 // M8: Programm (Aktualisieren, Pull Request testen, Autostart)
@@ -261,6 +272,11 @@ function openSettings(focus = '#prName') {
   const pr = state.info.printer;
   $('#prName').value = pr.name; $('#prX').value = pr.x; $('#prY').value = pr.y; $('#prZ').value = pr.z;
   $('#dsPath').value = shortPath(state.info.designer || '');
+  const dl = state.info.downloads || {};
+  $('#dlWatch').checked = dl.watch !== false;
+  $('#dlNotify').checked = dl.notify !== false;
+  $('#dlPath').value = shortPath(dl.folder || '');
+  $('#dlPath').placeholder = dl.detected ? shortPath(dl.detected) + ' (erkannt)' : '~/Downloads';
   $('#indexHint').textContent = state.info.index_file
     ? 'Index (jederzeit neu erzeugbar): ' + state.info.index_file : '';
   $('#settings').classList.remove('hidden');
@@ -964,9 +980,17 @@ function bind() {
       const json = { printer: { name: $('#prName').value, x: $('#prX').value, y: $('#prY').value, z: $('#prZ').value } };
       const ds = $('#dsPath').value.trim();
       if (ds !== shortPath(state.info.designer || '')) json.designer = ds;
+      const dl = state.info.downloads || {};
+      json.downloads = { watch: $('#dlWatch').checked, notify: $('#dlNotify').checked };
+      const dlPath = $('#dlPath').value.trim();
+      if (dlPath !== shortPath(dl.folder || '')) json.downloads.folder = dlPath;
       const res = await api('/api/settings', { method: 'POST', json });
       state.info.printer = res.printer;
       state.info.designer = res.designer;
+      state.info.downloads = res.downloads;
+      downloads.updateButton();
+      downloads.pollBadge();
+      if (downloads.open) downloads.refresh();
       $('#settings').classList.add('hidden');
       updatePrinterLabels();
       render();
@@ -975,12 +999,13 @@ function bind() {
     } catch (err) { toast(err.message, true); }
   };
 
-  $('#dupesBtn').onclick = () => { if (queue.open) queue.toggle(false); if (designer.open) designer.toggle(false); dupes.toggle(); };
+  $('#dupesBtn').onclick = () => { if (queue.open) queue.toggle(false); if (designer.open) designer.toggle(false); if (downloads.open) downloads.toggle(false); dupes.toggle(); };
   $('#queueBtn').onclick = () => queue.toggle();
   $('#designerBtn').onclick = () => designer.toggle();
+  $('#downloadsBtn').onclick = () => downloads.toggle();
 
   let searchTimer;
-  $('#search').addEventListener('input', () => { if (dupes.open) dupes.toggle(false); if (queue.open) queue.toggle(false); if (designer.open) designer.toggle(false); clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); });
+  $('#search').addEventListener('input', () => { if (dupes.open) dupes.toggle(false); if (queue.open) queue.toggle(false); if (designer.open) designer.toggle(false); if (downloads.open) downloads.toggle(false); clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); });
 
   const p = state.prefs;
   document.querySelectorAll('#kindFilter .chip').forEach((b) => {
@@ -1079,6 +1104,7 @@ function bind() {
       else if (dupes.open) dupes.toggle(false);
       else if (queue.open) queue.toggle(false);
       else if (designer.open) designer.toggle(false);
+      else if (downloads.open) downloads.toggle(false);
       return;
     }
     if (typing) return;
@@ -1106,6 +1132,7 @@ async function init() {
     await loadState();
     sysPanel.init();
     await loadFiles();
+    downloads.init();
   } catch (err) {
     const s = $('#status');
     s.textContent = 'Fehler: ' + err.message;
