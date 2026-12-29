@@ -12,9 +12,10 @@ APPDIR="$DATA/print-manager/app"
 BIN="$HOME/.local/bin"
 DESKTOP="$DATA/applications/print-manager.desktop"
 ICON="$DATA/icons/hicolor/scalable/apps/print-manager.svg"
+AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/print-manager.desktop"
 
 if [ "${1:-}" = "--uninstall" ]; then
-    rm -rf "$APPDIR" "$BIN/print-manager" "$DESKTOP" "$ICON"
+    rm -rf "$APPDIR" "$BIN/print-manager" "$DESKTOP" "$ICON" "$AUTOSTART"
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DATA/applications" || true
     echo "Print Manager wurde entfernt."
     echo "Konfiguration: ~/.config/print-manager, Cache: ~/.cache/print-manager (bei Bedarf manuell löschen)."
@@ -26,6 +27,7 @@ if [ -z "$PY" ]; then
     echo "Fehler: python3 nicht gefunden. Bitte installieren:" >&2
     echo "  Debian/Ubuntu: sudo apt install python3" >&2
     echo "  Fedora:        sudo dnf install python3" >&2
+    echo "  Fedora Kinoite/Silverblue: rpm-ostree install python3, danach neu starten" >&2
     echo "  Arch:          sudo pacman -S python" >&2
     echo "  openSUSE:      sudo zypper install python3" >&2
     exit 1
@@ -46,6 +48,20 @@ exec "$PY" "$APPDIR/start_print_manager.py" "\$@"
 SH
 chmod +x "$BIN/print-manager"
 
+# Woher diese Installation stammt: Damit kann die Oberfläche selbst aktualisieren (⚙ → „Jetzt
+# aktualisieren“) und Pull Requests testen. Fehlt die Datei, gibt es diese Knöpfe nicht.
+COMMIT=""
+if [ -e "$SRC/.git" ] && command -v git >/dev/null 2>&1; then
+    COMMIT="$(git -C "$SRC" rev-parse HEAD 2>/dev/null || true)"
+fi
+"$PY" -I - "$APPDIR/install.json" "$SRC" "$COMMIT" "$BIN/print-manager" <<'PY'
+import json, sys, time
+target, source, commit, launcher = sys.argv[1:5]
+with open(target, "w", encoding="utf-8") as fh:
+    json.dump({"source": source, "commit": commit, "launcher": launcher,
+               "installed": time.strftime("%Y-%m-%d %H:%M:%S")}, fh, ensure_ascii=False, indent=2)
+PY
+
 cp "$SRC/print_manager/static/icon.svg" "$ICON"
 
 cat > "$DESKTOP" <<DESK
@@ -60,9 +76,19 @@ Terminal=false
 Categories=Graphics;3DGraphics;Utility;
 Keywords=3D;Druck;STL;3MF;GCode;Slicer;Printer;
 StartupNotify=false
+Actions=beenden;
+
+[Desktop Action beenden]
+Name=Print Manager beenden
+Exec=$BIN/print-manager --quit
 DESK
 chmod +x "$DESKTOP"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DATA/applications" || true
+
+# „Beim Anmelden starten“ (⚙): Eintrag mit dem aktuellen Startbefehl neu schreiben
+if [ -f "$AUTOSTART" ]; then
+    "$PY" "$APPDIR/start_print_manager.py" --autostart ein >/dev/null || true
+fi
 
 echo "Print Manager wurde installiert."
 echo "  Starten über das Anwendungsmenü oder im Terminal mit:  print-manager"

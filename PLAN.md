@@ -1,6 +1,6 @@
 # print-manager – Ausbauplan
 
-Repo: `belshina/print-manager`. Stand: 11.12.2026, M1 bis M6 samt den Lücken aus M4 umgesetzt, dazu „In Bambu Studio öffnen“. M7 (eigene Teile aus print-designer) als Pull Request.
+Repo: `belshina/print-manager`. Stand: 29.12.2026, M1 bis M7 samt den Lücken aus M4 umgesetzt, dazu „In Bambu Studio öffnen“. M8 (ohne Terminal nutzen, Fedora Kinoite) als Pull Request.
 Regeln und Arbeitsweise stehen in `CLAUDE.md`.
 Der Print Manager deckt einen großen Teil von „Teil A – druckarchiv" aus `claude/3d-druck/PLAN.md` ab; dieser Plan beschreibt den weiteren Ausbau.
 
@@ -216,7 +216,7 @@ Auf Kings Wunsch vom 11.12.2026, außerhalb der Reihenfolge. Knopf „In Bambu S
   Mit dem echten Flatpak nur bei King prüfbar.
 - Offen: Andere Slicer (OrcaSlicer, PrusaSlicer) nach demselben Muster, falls gewünscht.
 
-### M7 – Eigene Teile aus print-designer (Pull Request)
+### M7 – Eigene Teile aus print-designer (umgesetzt)
 
 Die Teile aus `belshina/print-designer` (`teile/<name>/`) im Print Manager sehen und in die Sammlung holen,
 ohne dass doppelte Dateien entstehen. Geklärt mit King am 11.12.2026:
@@ -286,6 +286,57 @@ auf die Nachbardatei – Tags und Bewertung landeten dort.
   Mehr als 30 Tags: Fehlermeldung statt stillem Abschneiden.
 - Prüfung: `tests/test_print_manager.py`, `tools/check_tags_ui.py` (Chromium, mit `--firefox` auch Firefox).
 
+### M8 – Ohne Terminal nutzen, Fedora Kinoite (Pull Request)
+
+Kings Wunsch vom 29.12.2026: eine Einbindung ins System, damit er nicht immer über das Terminal gehen muss.
+Zielsystem ist **Fedora Kinoite** (KDE Plasma, atomares System: Basissystem schreibgeschützt, Programme
+als Flatpak, Pakete nur per `rpm-ostree`). Bisher brauchte King das Terminal zum Aktualisieren
+(`update.sh`), zum Testen von Pull Requests (`test.sh`), für Fehlermeldungen beim Start und zum Beenden,
+wenn kein Fenster offen war. Die einmalige Installation (`git clone`, `install.sh`) bleibt im Terminal.
+
+- **Herkunft merken:** `install.sh` schreibt `install.json` neben das installierte Programm: Quellordner,
+  installierter Commit, Startbefehl, Zeitpunkt. Ohne diese Datei (Start aus dem Quellordner, Testversion,
+  Installation von vor M8) gibt es Aktualisieren und Testen nicht, die Oberfläche nennt den Grund.
+  Der Quellordner wird geprüft (`update.sh`, `test.sh`, `install.sh`, `.git` vorhanden, git installiert).
+- **Aktualisieren** (⚙ → „Programm“): „Nach Updates suchen“ macht `git fetch origin main` im Quellordner
+  und listet die Commits zwischen installiertem Stand und `origin/main` (höchstens 50, ohne Merges). Das
+  läuft auch selbsttätig im Hintergrund, höchstens alle 6 Stunden; ein roter Punkt am ⚙ zeigt eine neue
+  Version. „Jetzt aktualisieren“ speichert offene Notizen, startet `update.sh --neustart PID PORT` losgelöst
+  und beendet den Server. Das Skript wartet, bis der Prozess weg ist (Zombie zählt als beendet), führt das
+  bisherige Update aus und startet den Print Manager mit `--no-browser` auf demselben Port neu, auch wenn
+  das Update scheiterte (dann läuft die alte Version weiter). Die offene Seite wartet auf einen Server mit
+  neuem Startzeitpunkt (`/api/ping` → `started`), lädt neu und meldet das Ergebnis aus `aktualisierung.log`.
+- **Pull Request testen:** `test.sh --liste` gibt die offenen PRs aus (gleiche Regeln wie bisher: nur
+  Branches des eigenen Repos, nicht schon gemergt). „Testen“ startet `test.sh <Nr>` losgelöst, Ausgabe nach
+  `test.log`; die Testversion öffnet sich mit `--app`. test.sh setzt `PRINT_MANAGER_TESTVERSION`, die
+  Testversion zeigt ein oranges Abzeichen und bietet selbst kein Aktualisieren an. „Testversion beenden“
+  schickt `/api/shutdown` an Port 8766. Eine Testversion zur Zeit; während sie läuft, kein Aktualisieren.
+- **Autostart:** Schalter „Beim Anmelden im Hintergrund starten“ schreibt
+  `~/.config/autostart/print-manager.desktop` (`--no-browser`), `install.sh` schreibt ihn bei jedem Update
+  mit dem aktuellen Startbefehl neu, `--uninstall` entfernt ihn. Auch als `print-manager --autostart ein|aus`.
+- **Menü:** Der Menüeintrag hat die Aktion „Print Manager beenden“ (`print-manager --quit`).
+- **Meldungen ohne Terminal:** Ohne Terminal gehen Ausgaben nach `~/.local/state/print-manager/print-manager.log`
+  (ab 1 MB wird die alte zu `.log.1`). Startfehler (Port belegt, Ordner fehlt) zusätzlich als
+  Desktop-Benachrichtigung (`notify-send`, sonst `kdialog --passivepopup`).
+- **Eigenes Fenster auf Kinoite:** `--app` findet Chromium, Chrome, Brave, Edge, Vivaldi und ungoogled-chromium
+  auch als Flatpak (Blick ins Flatpak-Verzeichnis wie bei Bambu Studio), sonst wie bisher der Standardbrowser.
+- Alles unter `/api/system*` nur lokal und mit dem üblichen Header gegen Cross-Site-Anfragen. Start immer ohne
+  Shell, PR-Nummer und PID/Port nur als Zahlen, `GIT_TERMINAL_PROMPT=0`. `library.json` ändert sich nicht.
+
+**Abnahme:** Installation merkt sich Quelle und Stand. Neue Commits auf GitHub erscheinen unter ⚙, „Jetzt
+aktualisieren“ installiert und startet neu, die Seite lädt sich selbst. Gescheitertes Update lässt die alte
+Version laufen. Offener PR erscheint, „Testen“ startet die Testversion mit Abzeichen, gemergte und fremde PRs
+erscheinen nicht. Autostart an und aus. `--quit` beendet. Flatpak-Browser wird gefunden.
+
+Umgesetzt am 29.12.2026 (`print_manager/system.py`, `static/js/system.js`, `update.sh --neustart`,
+`test.sh --liste`), Abnahme in `tests/test_system.py` (mit lokalem git-Remote, echtem `install.sh`/`update.sh`)
+und `tools/check_system_ui.py` (echter Browser, ganze Kette: installieren, aktualisieren, PR testen).
+- Erstes Mal: Die laufende Installation hat noch kein `install.json`, deshalb einmal `update.sh` im Terminal.
+- Nur in der Cloud geprüft, nicht auf Kinoite selbst: Ob `notify-send` dort vorhanden ist, ob Plasma die
+  Aktion „Print Manager beenden“ zeigt und wie sich Chromium als Flatpak mit `--app` verhält, prüft King.
+- Idee: Dateien aus Dolphin heraus „Mit Print Manager öffnen“ (MIME-Typen STL/3MF), springt zur Datei in der
+  Sammlung. Braucht einen Sprung per Adresse in der Oberfläche.
+
 ### Später
 
 Reihenfolge noch offen, jeweils erst nach Rücksprache beginnen:
@@ -305,9 +356,9 @@ Fremde Dateien sind nicht vertrauenswürdig: Größenlimits beim Entpacken von 3
 
 ## Startprompt für Claude Code
 
-Alle Meilensteine bis M7 sind umgesetzt. Den nächsten Schritt aus „Später“ wählt King; `<Idee>` ersetzen:
+Alle Meilensteine bis M8 sind umgesetzt. Den nächsten Schritt aus „Später“ wählt King; `<Idee>` ersetzen:
 
-> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M7 samt den Lücken aus M4 enthält und alle
+> Lies `CLAUDE.md` und `PLAN.md`. Prüfe, dass `main` M1 bis M8 samt den Lücken aus M4 enthält und alle
 > Tests durchlaufen. Setze dann aus „Später“ die Idee `<Idee>` um. Kläre vorher mit mir, was in der Spalte
 > „Vorher klären“ steht, und schreibe Vorgaben und Abnahme als neuen Meilenstein in `PLAN.md`.
 > Lege einen Pull Request gegen `main` an, merge ihn nicht und halte danach an.

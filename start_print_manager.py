@@ -10,4 +10,4 @@ import sys
 from print_manager.__main__ import main
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(log_file=True))

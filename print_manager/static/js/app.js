@@ -4,6 +4,7 @@ import { Dupes } from './dupes.js';
 import { PrintHistory, fmtPrintDate } from './history.js';
 import { Queue, queueLabel } from './queue.js';
 import { Designer } from './designer.js';
+import { SystemPanel } from './system.js';
 
 const $ = (sel) => document.querySelector(sel);
 const PREFS_KEY = 'print-manager.prefs';
@@ -249,6 +250,13 @@ const designer = new Designer({
   closeOtherViews: () => { if (dupes.open) dupes.toggle(false); if (queue.open) queue.toggle(false); },
 });
 
+// M8: Programm (Aktualisieren, Pull Request testen, Autostart)
+const sysPanel = new SystemPanel({
+  $, el, api, toast, state, shortPath,
+  flushNotes: () => flushNotes(),
+  openSettings: (focus) => openSettings(focus),
+});
+
 function openSettings(focus = '#prName') {
   const pr = state.info.printer;
   $('#prName').value = pr.name; $('#prX').value = pr.x; $('#prY').value = pr.y; $('#prZ').value = pr.z;
@@ -256,6 +264,8 @@ function openSettings(focus = '#prName') {
   $('#indexHint').textContent = state.info.index_file
     ? 'Index (jederzeit neu erzeugbar): ' + state.info.index_file : '';
   $('#settings').classList.remove('hidden');
+  sysPanel.render();
+  if (state.info.local) sysPanel.load();
   $(focus).focus();
 }
 
@@ -945,6 +955,7 @@ function bind() {
   };
 
   // Einstellungen
+  sysPanel.bind();
   $('#settingsBtn').onclick = () => openSettings();
   $('#settingsClose').onclick = () => $('#settings').classList.add('hidden');
   $('#settingsForm').onsubmit = async (e) => {
@@ -1093,6 +1104,7 @@ async function init() {
   bind();
   try {
     await loadState();
+    sysPanel.init();
     await loadFiles();
   } catch (err) {
     const s = $('#status');
