@@ -158,7 +158,7 @@ button.mini { padding: 4px 8px; font-size: 12px; }
 .settings fieldset { border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
 .settings label { display: flex; align-items: center; gap: 6px; }
 .settings input { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
-.settings #prName, .settings #dsPath { flex: 1; min-width: 0; }
+.settings #prName, .settings #dsPath, .settings #dlPath { flex: 1; min-width: 0; }
 .dims-row { display: flex; align-items: center; gap: 10px; }
 .dims-row input { width: 84px; }
 .card .body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; }
@@ -462,3 +462,29 @@ code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; }
 .designer-status.error .sub { display: block; margin-top: 4px; }
 .tag-hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .sys-buttons a.button { color: var(--text); text-decoration: none; }
+
+/* M9: Downloads übernehmen */
+.toolbar.downloads-open { display: none; }
+.chip-count { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.chip-count.hidden { display: none; }
+.downloads-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.downloads-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); flex: 1 1 220px; min-width: 0; }
+.downloads-form input { width: 100%; box-sizing: border-box; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; color: var(--text); font-size: 14px; }
+.downloads-form button { flex: 0 0 auto; }
+.downloads-img { aspect-ratio: 4 / 3; }
+.downloads-img.ph { aspect-ratio: auto; height: 64px; text-align: center; padding: 0 10px; }
+.downloads-file .body .name { overflow-wrap: anywhere; }
+.downloads-file.has-dupe { border-color: var(--star); }
+.downloads-dupe { font-size: 12px; padding: 4px 8px; border-radius: 8px; background: var(--panel-2); overflow-wrap: anywhere; }
+.downloads-dupe::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--star); }
+.downloads-dupe.identical::before { background: var(--ok); }
+.downloads-dupe.twice::before { background: var(--muted); }
+.downloads-dupe .path { font-weight: 600; }
+.downloads-hidden summary { cursor: pointer; font-weight: 600; }
+.downloads-hidden-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.downloads-hidden-list li { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.downloads-hidden-list .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .downloads-form button { width: 100%; }
+  .downloads-form input { font-size: 16px; }
+}

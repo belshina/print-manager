@@ -53,6 +53,13 @@ class Config:
         "printer": {"name": "P1S", "x": 256, "y": 256, "z": 256},
         # Lokaler Klon von print-designer (M7), None = nicht eingerichtet
         "designer": None,
+        # Downloads übernehmen (M9): Ordner (None = automatisch erkennen), beobachten, Desktop-Meldung,
+        # zuletzt gewählter Zielordner in der Sammlung, ausgeblendete Dateien (Inhalts-Hash)
+        "downloads": None,
+        "downloads_watch": True,
+        "downloads_notify": True,
+        "downloads_target": "MakerWorld",
+        "downloads_hidden": [],
     }
 
     def __init__(self, path: Path = None):
@@ -121,4 +128,40 @@ class Config:
     def set_designer(self, path) -> None:
         """Ordner des print-designer-Klons setzen (bereits geprüft) oder mit None/"" entfernen."""
         self.data["designer"] = str(path) if path else None
+        self.save()
+
+    # ------------------------------------------------------------ Downloads (M9)
+    @property
+    def downloads(self):
+        value = self.data.get("downloads")
+        return value if isinstance(value, str) and value else None
+
+    def flag(self, key: str) -> bool:
+        value = self.data.get(key)
+        return self.DEFAULTS[key] if not isinstance(value, bool) else value
+
+    @property
+    def downloads_target(self) -> str:
+        value = self.data.get("downloads_target")
+        return value if isinstance(value, str) else self.DEFAULTS["downloads_target"]
+
+    @property
+    def downloads_hidden(self) -> set:
+        value = self.data.get("downloads_hidden")
+        return {h for h in value if isinstance(h, str)} if isinstance(value, list) else set()
+
+    def set_downloads(self, **changes) -> None:
+        """Nur bereits geprüfte Werte: downloads (Pfad oder None), downloads_watch, downloads_notify,
+        downloads_target (Text)."""
+        for key, value in changes.items():
+            if key not in ("downloads", "downloads_watch", "downloads_notify", "downloads_target"):
+                raise KeyError(key)
+            self.data[key] = value
+        self.save()
+
+    def set_hidden(self, digest: str, hidden: bool, limit: int = 2000) -> None:
+        current = [h for h in (self.data.get("downloads_hidden") or []) if isinstance(h, str) and h != digest]
+        if hidden:
+            current.append(digest)
+        self.data["downloads_hidden"] = current[-limit:]
         self.save()

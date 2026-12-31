@@ -14,12 +14,12 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import APP_NAME, __version__, designer, slicer, system
+from . import APP_NAME, __version__, designer, downloads, slicer, system
 from .config import Config, cache_dir
 from .extract import embedded_thumbnail, file_details, image_mime
 from .finder import filter_files
 from .history import MAX_PHOTO, PHOTO_TYPES, HistoryError
-from .library import FILE_TYPES, Library, file_hash
+from .library import FILE_TYPES, Library, clean_tags, file_hash
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_THUMB_UPLOAD = 4 * 1024 * 1024
@@ -48,6 +48,7 @@ class AppState:
         self.updates = system.Updates()
         self.started = time.time()
         self.tests = system.Tests()
+        self.downloads = downloads.Watcher(self.downloads_folder, FILE_TYPES)
         if config.library:
             try:
                 self.open_library(config.library, save=False)
@@ -66,6 +67,41 @@ class AppState:
             self.config.set_library(str(lib.root))
         threading.Thread(target=lib.scan, daemon=True).start()
         return lib
+
+    # ---------------------------------------------------------- Downloads (M9)
+    def downloads_folder(self):
+        """Beobachteter Download-Ordner oder None (aus, nicht gefunden, ungültig)."""
+        try:
+            return self.downloads_state()[0]
+        except OSError:
+            return None
+
+    def downloads_state(self):
+        """``(ordner, fehler)``. Ein eingetragener Ordner wird bei jedem Blick neu geprüft."""
+        cfg = self.config
+        if not cfg.flag("downloads_watch"):
+            return None, None
+        lib = self.library
+        if cfg.downloads:
+            try:
+                return downloads.check_folder(cfg.downloads, lib.root if lib else None), None
+            except downloads.DownloadError as exc:
+                return None, str(exc)
+        found = downloads.detect_folder()
+        if not found:
+            return None, "Kein Download-Ordner gefunden – bitte unter ⚙ eintragen"
+        try:
+            return downloads.check_folder(found, lib.root if lib else None), None
+        except downloads.DownloadError as exc:
+            return None, str(exc)
+
+    def start_downloads(self, open_view=None) -> None:
+        """Im Hintergrund beobachten; neue Dateien als Desktop-Meldung (nicht in der Testversion)."""
+        def on_new(fresh):
+            if self.config.flag("downloads_notify") and not system.testversion():
+                downloads.notify(fresh, open_view or (lambda: None))
+        self.downloads.on_new = on_new
+        self.downloads.start()
 
     def thumb_key(self, full: Path) -> str:
         st = full.stat()
@@ -245,6 +281,8 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                     "/api/designer/render": self.api_designer_render,
                     "/api/system": self.api_system,
                     "/api/system/test": self.api_system_test_status,
+                    "/api/downloads": self.api_downloads,
+                    "/api/downloads/thumb": self.api_downloads_thumb,
                 }.get(route)
                 if handler:
                     return handler()
@@ -285,6 +323,9 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "/api/system/test": self.api_system_test,
                 "/api/system/test/stop": self.api_system_test_stop,
                 "/api/system/autostart": self.api_system_autostart,
+                "/api/downloads/import": self.api_downloads_import,
+                "/api/downloads/hide": self.api_downloads_hide,
+                "/api/downloads/reveal": self.api_downloads_reveal,
             }.get(route)
             try:
                 if handler:
@@ -328,6 +369,7 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
                 "printer": state.config.printer,
                 "slicer": slicer.info() if self._client_is_local() else None,
                 "designer": state.config.designer if self._client_is_local() else None,
+                "downloads": self._downloads_settings() if self._client_is_local() else None,
                 "testversion": system.testversion(),
             })
 
@@ -716,7 +758,31 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             if "designer" in data:
                 value = str(data["designer"] or "").strip()
                 state.config.set_designer(str(designer.check_repo(value)) if value else None)
-            self._json({"printer": state.config.printer, "designer": state.config.designer})
+            if "downloads" in data:
+                self._set_downloads(data["downloads"])
+            self._json({"printer": state.config.printer, "designer": state.config.designer,
+                        "downloads": self._downloads_settings()})
+
+        def _set_downloads(self, value):
+            if not isinstance(value, dict):
+                raise ValueError("Downloads: Objekt erwartet")
+            changes = {}
+            if "folder" in value:
+                folder = str(value["folder"] or "").strip()
+                lib = state.library
+                changes["downloads"] = str(downloads.check_folder(folder, lib.root if lib else None)) if folder else None
+            for key in ("watch", "notify"):
+                if key in value:
+                    changes["downloads_" + key] = bool(value[key])
+            if changes:
+                state.config.set_downloads(**changes)
+                state.downloads.poke()
+
+        def _downloads_settings(self):
+            cfg = state.config
+            found = downloads.detect_folder()
+            return {"folder": cfg.downloads, "detected": str(found) if found else None,
+                    "watch": cfg.flag("downloads_watch"), "notify": cfg.flag("downloads_notify")}
 
         # ---------------------------------------------------------- Eigene Teile (M7)
         # Liest einen Ordner außerhalb der Sammlung und startet git, darum nur am Rechner selbst.
@@ -810,6 +876,134 @@ def make_handler(state: AppState, allowed_hosts: set, lan_mode: bool):
             if repo is None:
                 return
             self._json(designer.git_pull(repo))
+
+        # ---------------------------------------------------------- Downloads übernehmen (M9)
+        # Liest einen Ordner außerhalb der Sammlung und verschiebt Dateien, darum nur am Rechner selbst.
+        def api_downloads(self):
+            if not self._client_is_local():
+                return self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+            folder, error = state.downloads_state()
+            watcher = state.downloads
+            if self._param("brief"):
+                watcher.poke()
+                items = watcher.items() if folder else []
+                hidden = state.config.downloads_hidden
+                count = sum(1 for i in items if not ((i["row"] or {}).get("sha1") in hidden))
+                return self._json({"watch": state.config.flag("downloads_watch"), "count": count})
+            watcher.work(budget=2.0)  # kurz selbst auswerten, falls der Hintergrund gerade nichts tut
+            lib = state.library
+            items = watcher.items() if folder else []
+            if lib is not None:
+                with lib._lock:
+                    by_hash = lib._hashes()
+                    shapes = downloads.shape_index(lib._current_rows())
+                files = lib.files()
+            else:
+                by_hash, shapes, files = {}, {}, []
+            out = {
+                "settings": self._downloads_settings(),
+                "folder": str(folder) if folder else None,
+                "error": error or (watcher.error if folder else None),
+                "library": bool(lib),
+                "scanning": bool(lib and lib.scanning),
+                "target": state.config.downloads_target,
+                "targets": downloads.library_dirs(files),
+                "files": downloads.view(items, by_hash, shapes, state.config.downloads_hidden),
+            }
+            self._json(out)
+
+        def _downloads_folder(self):
+            if not self._client_is_local():
+                self._error(HTTPStatus.FORBIDDEN, "Nur am lokalen Rechner möglich")
+                return None
+            folder, error = state.downloads_state()
+            if folder is None:
+                self._error(HTTPStatus.CONFLICT, error or "Der Download-Ordner wird nicht beobachtet (⚙)")
+            return folder
+
+        def api_downloads_thumb(self):
+            folder = self._downloads_folder()
+            if folder is None:
+                return
+            try:
+                name = downloads.check_name(self._param("name", ""))
+                path = folder / name
+                if path.is_symlink() or not path.is_file() or path.stat().st_size > downloads.MAX_SIZE:
+                    raise downloads.DownloadError("Datei nicht gefunden")
+                data = embedded_thumbnail(path, path.suffix)
+            except (downloads.DownloadError, OSError):
+                data = None
+            mime = image_mime(data) if data else None
+            if not mime:
+                return self._send(HTTPStatus.NOT_FOUND, b"", "text/plain", {"Cache-Control": "no-store"})
+            self._send(HTTPStatus.OK, data, mime, {"Cache-Control": "no-cache"})
+
+        def api_downloads_import(self):
+            folder = self._downloads_folder()
+            if folder is None:
+                return
+            lib = self._library()
+            if lib is None:
+                return
+            data = self._json_object()
+            names = data.get("names")
+            if not isinstance(names, list) or not names or len(names) > downloads.MAX_FILES \
+                    or not all(isinstance(n, str) for n in names):
+                raise ValueError("Liste von Dateinamen erwartet")
+            target = downloads.clean_target(data.get("target"))
+            downloads.target_dir(lib.root, target)  # Ziel vor dem ersten Verschieben prüfen
+            tags = clean_tags(data.get("tags") or [])
+            force = bool(data.get("force"))
+            by_hash = self._library_hashes(lib)
+            result = []
+            for name in names:
+                try:
+                    result.append(downloads.import_file(folder, name, lib.root, target, by_hash, file_hash,
+                                                        FILE_TYPES, force=force))
+                except (downloads.DownloadError, OSError) as exc:
+                    result.append({"file": str(name)[:255], "action": "fehler", "error": str(exc)[:300]})
+                if result[-1]["action"] == "neu":
+                    state.downloads.forget(name)
+            if target != state.config.downloads_target:
+                state.config.set_downloads(downloads_target=target)
+            added = [r["path"] for r in result if r["action"] == "neu"]
+            if added:
+                lib.scan()  # wertet nur die neuen Dateien aus
+                for rel in added:
+                    if not tags:
+                        break
+                    try:
+                        meta = lib.get_meta(rel)
+                        lib.update_meta(rel, {"tags": meta["tags"] + tags})
+                    except (OSError, ValueError):
+                        pass  # Datei ist verschoben, nur die Tags fehlen
+            state.downloads.poke()
+            self._json({"result": result, "target": target})
+
+        def api_downloads_hide(self):
+            folder = self._downloads_folder()
+            if folder is None:
+                return
+            data = self._json_object()
+            item = state.downloads.get(downloads.check_name(data.get("name")))
+            digest = (item or {}).get("row") and item["row"].get("sha1")
+            if not digest:
+                raise ValueError("Die Datei wird noch geprüft – gleich noch einmal versuchen")
+            state.config.set_hidden(digest, bool(data.get("hidden", True)), downloads.MAX_HIDDEN)
+            self._json({"ok": True})
+
+        def api_downloads_reveal(self):
+            folder = self._downloads_folder()
+            if folder is None:
+                return
+            name = self._json_object().get("name")
+            path = folder / downloads.check_name(name) if name else folder
+            if name and (path.is_symlink() or not path.is_file()):
+                return self._error(HTTPStatus.NOT_FOUND, "Datei nicht mehr im Download-Ordner")
+            err = open_with_system(path, reveal=bool(name))
+            if err:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, err)
+            self._json({"ok": True})
 
         def api_shutdown(self):
             if not self._client_is_local():

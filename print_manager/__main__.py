@@ -140,6 +140,8 @@ def main(argv=None, log_file=False) -> int:
         fail_visibly("Port %d kann nicht geöffnet werden: %s\nAnderen Port mit --port wählen." % (args.port, exc))
         return 1
 
+    # M9: Download-Ordner beobachten; Knopf in der Meldung öffnet die Ansicht „Downloads“
+    state.start_downloads(lambda: open_ui(url + "#downloads", args.app))
     print("%s %s läuft auf %s" % (APP_TITLE, __version__, url))
     if system.testversion():
         print("Testversion: %s" % system.testversion())

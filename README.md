@@ -27,6 +27,10 @@ Vorschau zu sehen und Notizen, Tags und Bewertungen dazu abzulegen.
   Material, holt neue Teile per `git pull` und übernimmt sie in die Sammlung. Liegt eine Datei schon
   inhaltsgleich in der Sammlung, wird sie nicht noch einmal kopiert. „Variante erstellen“ kopiert den
   passenden `/teil`-Befehl für Claude Code.
+- **Downloads übernehmen**: Der Print Manager beobachtet deinen Download-Ordner. Lädst du im Browser ein Modell
+  herunter, z. B. auf MakerWorld, erscheint es nach ein paar Sekunden unter **Downloads**, auf Wunsch auch als
+  Desktop-Meldung, mit Vorschaubild, Maßen und einem Hinweis, ob es schon in der Sammlung liegt. Ein Klick
+  verschiebt es in einen Ordner deiner Sammlung, samt Tags.
 - **Index**: Beim Einlesen wird jede Datei einmal ausgewertet – Maße, Volumen, Oberfläche,
   Dreiecks- und Objektzahl, SHA-1 sowie Titel/Designer/Beschreibung aus 3MF. Danach werden nur
   neue oder geänderte Dateien (Größe oder Änderungszeit) neu berechnet. Fortschritt wird angezeigt;
@@ -188,6 +192,38 @@ Exportdateien. Eigene Teile stehen oben, Beispiele darunter. Beim ersten Öffnen
 - Der Klon wird nur gelesen, und das alles geht nur am Rechner selbst, nicht mit `--host 0.0.0.0` von einem
   anderen Gerät.
 
+### Downloads übernehmen
+
+Du lädst Modelle wie gewohnt selbst herunter, etwa auf MakerWorld. Den Rest erledigt der Print Manager: Er schaut
+alle paar Sekunden in den Download-Ordner, solange er läuft (mit Autostart also auch, wenn kein Fenster offen ist).
+Einen automatischen Abruf von MakerWorld gibt es nicht, denn die Nutzungsbedingungen dort verbieten automatische
+Zugriffe.
+
+- **Downloads** in der Werkzeugleiste zeigt mit einer Zahl, wie viele Druckdateien (3MF, STL, STEP, OBJ, G-Code …)
+  im Download-Ordner liegen. Andere Dateien und Unterordner bleiben außen vor.
+- Je Datei: Vorschaubild (bei 3MF aus der Datei, STL bekommen ihre Vorschau nach dem Übernehmen), Titel und Designer
+  aus der 3MF, Maße, Größe und Datum. Dazu ein Hinweis, wenn es die Datei schon gibt:
+  - **Schon in der Sammlung**: gleicher Inhalt, auch wenn sie dort anders heißt.
+  - **Gleiche Form wie**: gleiches Modell in anderer Datei, z. B. eine 3MF mit anderen Druckeinstellungen.
+    Gespiegelte Teile sehen gleich aus, deshalb ist das nur ein Verdacht.
+  - **Zweimal heruntergeladen**: Der Browser hat dieselbe Datei als `name(1).3mf` noch einmal abgelegt.
+- Dateien, die der Browser noch schreibt (Firefox `.part`, Chromium `.crdownload`), stehen als „Lädt noch …“ da
+  und lassen sich erst danach übernehmen.
+- **Übernehmen** verschiebt die Datei aus dem Download-Ordner in den **Zielordner** der Sammlung (Vorschläge aus
+  deinen vorhandenen Ordnern, z. B. `MakerWorld/Halter`; leer heißt oberste Ebene) und vergibt die eingetragenen
+  **Tags**. Der Zielordner wird für das nächste Mal gemerkt. Eine vorhandene Datei wird nie überschrieben:
+  Gibt es den Namen schon mit anderem Inhalt, heißt die neue `name (2).3mf`. **Alle neuen übernehmen**
+  nimmt alle Dateien ohne Dublettenhinweis auf einmal.
+- Bei „Schon in der Sammlung“ heißt der Knopf **Trotzdem übernehmen** und fragt vorher nach. **In Sammlung zeigen**
+  öffnet die vorhandene Datei. **Ausblenden** nimmt eine Datei aus der Liste, sie bleibt aber im Download-Ordner;
+  löschen kannst du sie im Dateimanager (**Im Ordner zeigen**). Ausgeblendetes lässt sich unten wieder anzeigen.
+- **Desktop-Meldung**: Kommt eine neue Druckdatei dazu, meldet sich der Print Manager. Mit **Übernehmen …** in der
+  Meldung öffnet sich gleich die Ansicht. Dateien, die schon beim Start im Ordner lagen, werden nicht gemeldet.
+- Unter ⚙ → **Downloads**: Beobachten an oder aus, Desktop-Meldung an oder aus, anderer Ordner. Ohne Eintrag nimmt
+  der Print Manager den Download-Ordner des Systems (`XDG_DOWNLOAD_DIR`, sonst `~/Downloads`). Firefox als Flatpak
+  speichert ebenfalls dort. Der Ordner darf nicht in der Sammlung liegen.
+- Wie das Übernehmen von eigenen Teilen geht das nur am Rechner selbst, nicht mit `--host 0.0.0.0`.
+
 ### Überhang-Ampel
 
 **◭ Überhang** über der 3D-Ansicht färbt das Modell grau und alle Flächen rot, die so steil nach unten
@@ -275,7 +311,7 @@ print-manager --autostart ein|aus    # beim Anmelden im Hintergrund starten
 | Gelöschte Druckeinträge, entfernte Fotos (zum Zurückholen) | `<Ordner>/.print-manager/papierkorb/druckhistorie.json` |
 | Ausgeblendete Dubletten | `<Ordner>/.print-manager/dubletten.json` |
 | Papierkorb | `<Ordner>/.print-manager/papierkorb/` |
-| Einstellungen, Ordner des print-designer-Klons | `~/.config/print-manager/config.json` |
+| Einstellungen, Ordner des print-designer-Klons, Download-Ordner und ausgeblendete Downloads | `~/.config/print-manager/config.json` |
 | Meldungen, Protokolle von Aktualisieren und Testversion | `~/.local/state/print-manager/` |
 | Herkunft der Installation (Quellordner, Stand) | `~/.local/share/print-manager/app/install.json` |
 | Autostart (nur wenn eingeschaltet) | `~/.config/autostart/print-manager.desktop` |
@@ -294,7 +330,8 @@ fehleranfällig, und der Index lässt sich jederzeit neu erzeugen. Wird die Date
 der Print Manager sie beim nächsten Start neu auf. Der Inhalt der
 Originaldateien wird nie verändert. Verschoben werden Dateien nur, wenn du sie in der
 Dubletten-Ansicht in den Papierkorb legst, und Fotos der Druckhistorie, die du entfernst. Neu hinzu kommen
-Dateien nur, wenn du ein Teil aus print-designer übernimmst.
+Dateien nur, wenn du ein Teil aus print-designer übernimmst oder eine Datei aus dem Download-Ordner in die Sammlung
+verschiebst.
 Endgültig gelöscht wird nichts.
 
 ### Wie die Maße berechnet werden
@@ -328,6 +365,7 @@ python3 tools/check_history_ui.py [ORDNER FÜR SCREENSHOTS] # Druckhistorie: Gel
 python3 tools/check_slicer_ui.py [ORDNER FÜR SCREENSHOTS]  # Knopf „In Bambu Studio“ (mit Ersatzprogramm)
 python3 tools/check_designer_ui.py [ORDNER FÜR SCREENSHOTS] # Eigene Teile: übernehmen, git pull (braucht git)
 python3 tools/check_system_ui.py [ORDNER FÜR SCREENSHOTS]   # Programm: aktualisieren, PR testen, Autostart (braucht git)
+python3 tools/check_downloads_ui.py [ORDNER FÜR SCREENSHOTS] # Downloads: erkennen, Dubletten, übernehmen, ausblenden
 ```
 
 Abgleich der Server-Maße mit dem Viewer (benötigt Node.js und Playwright mit Chromium):
@@ -340,7 +378,7 @@ python3 tools/compare_viewer_dims.py ~/3D-Druck  # eigene Sammlung
 Aufbau: `print_manager/` enthält einen kleinen HTTP-Server (`server.py`, nur Standardbibliothek),
 die Bibliotheks-/Metadatenverwaltung (`library.py`), den SQLite-Index (`index.py`), die
 Geometrie-Auswertung in reinem Python (`geometry.py`), Suche und Maßfilter (`finder.py`),
-die Dubletten-Erkennung samt Papierkorb (`duplicates.py`), die Druckhistorie mit Fotos (`history.py`), den Start von Bambu Studio (`slicer.py`), die eigenen Teile aus print-designer (`designer.py`), die
+die Dubletten-Erkennung samt Papierkorb (`duplicates.py`), die Druckhistorie mit Fotos (`history.py`), den Start von Bambu Studio (`slicer.py`), die eigenen Teile aus print-designer (`designer.py`), das Übernehmen aus dem Download-Ordner (`downloads.py`), die
 Einbindung ins System mit Aktualisieren, Testversion und Autostart (`system.py`) und das
 Auslesen eingebetteter Vorschaubilder (`extract.py`). Die Überhang-Ampel rechnet im Browser
 (`static/js/overhang.js`).
